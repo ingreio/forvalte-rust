@@ -16,7 +16,34 @@ Shared test vectors live in `testdata/license-vectors.json` and `testdata/webhoo
 Add this entry under `[dependencies]` in `Cargo.toml`.
 
 ```toml
-forvalte = "1.0.0"
+forvalte = "1.1.0"
+```
+
+## Identify customers
+
+Register or update optional customer metadata (`PUT /v1/customers/{customerId}`,
+no `Idempotency-Key` required). Omitted (`None`) fields preserve existing values
+and `Some("")` clears a field.
+
+```rust
+// Async HTTP client (`features = ["http"]`), server key or publishable key + user token:
+use forvalte::http::Client;
+use forvalte::types::IdentifyRequest;
+
+let client = Client::new("https://api.forvalte.com", "fvt_sec_...");
+// Or: Client::new("https://api.forvalte.com", "fvt_pub_...").with_user_token(user_jwt);
+let identified = client.identify(
+    "customer-1",
+    &IdentifyRequest::default().with_name("Ada Lovelace").with_email("ada@example.com"),
+).await?;
+
+// Offline request builder (default `flow` feature, no `reqwest`):
+use forvalte::types::{identify_request, IdentifiedCustomer};
+
+let req = identify_request("customer-1", IdentifyRequest::default().with_name("Ada Lovelace"));
+let url = req.url("https://api.forvalte.com");
+let body = req.json_body()?;
+// Send `req.method` ("PUT") with `body` and decode 200 JSON into `IdentifiedCustomer`.
 ```
 
 ## Webhooks (your server)
@@ -40,7 +67,7 @@ license-key and refresh endpoints are public, and verification runs offline.
 
 ```toml
 # src-tauri/Cargo.toml
-forvalte = { version = "1.0.0", features = ["http"] }
+forvalte = { version = "1.1.0", features = ["http"] }
 ```
 
 ```rust

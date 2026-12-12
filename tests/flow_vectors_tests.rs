@@ -464,3 +464,23 @@ fn microsoft_evidence_keys_and_license_exchange_bodies() {
     let apple = forvalte::flow::ExchangeLicenseRequest { evidence: Evidence::Apple { signed_transaction: "jws".into() }, label: None };
     assert_eq!(serde_json::to_value(&apple).unwrap(), serde_json::json!({ "evidence": { "provider": "apple", "signedTransaction": "jws" } }));
 }
+
+#[test]
+fn identify_offline_request_encodes_path_and_preserves_omitted_fields() {
+    use forvalte::types::{IdentifiedCustomer, IdentifyRequest, identify_request};
+
+    let empty = identify_request("org/user|1", IdentifyRequest::default());
+    assert_eq!(empty.method, "PUT");
+    assert_eq!(empty.path, "/v1/customers/org%2Fuser%7C1");
+    assert_eq!(empty.url("https://api.forvalte.test/"), "https://api.forvalte.test/v1/customers/org%2Fuser%7C1");
+    assert_eq!(empty.json_body().unwrap(), "{}");
+
+    let name_only = IdentifyRequest::default().with_name("Ada").into_request("u1");
+    assert_eq!(name_only.json_body().unwrap(), r#"{"name":"Ada"}"#);
+
+    let clear = IdentifyRequest::default().with_name("").with_email("ada@example.test").into_request("u1");
+    assert_eq!(clear.json_body().unwrap(), r#"{"name":"","email":"ada@example.test"}"#);
+
+    let parsed: IdentifiedCustomer = serde_json::from_str(r#"{"id":"org/user|1"}"#).unwrap();
+    assert_eq!(parsed.id, "org/user|1");
+}

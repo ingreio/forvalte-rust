@@ -1,14 +1,17 @@
-use std::fmt::{self, Write};
+use std::fmt;
 use reqwest::Method;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+pub use crate::types::escape_path_segment;
 use crate::types::*;
 
 const USER_AGENT: &str = concat!("forvalte-rust/", env!("CARGO_PKG_VERSION"));
 
 #[derive(Clone)]
-pub struct Client { base_url: String, api_key: String, http: reqwest::Client }
+pub struct Client { base_url: String, api_key: String, user_token: Option<String>, http: reqwest::Client }
 impl fmt::Debug for Client {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.debug_struct("Client").field("base_url", &self.base_url).field("api_key", &"[REDACTED]").finish() }
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Client").field("base_url", &self.base_url).field("api_key", &"[REDACTED]").field("has_user_token", &self.user_token.is_some()).finish()
+    }
 }
 
 #[derive(Deserialize)]
@@ -17,28 +20,26 @@ struct ErrEnv { error: ErrBody }
 #[serde(rename_all = "camelCase")]
 struct ErrBody { code: ErrorCode, message: String, #[serde(default)] request_id: String, #[serde(default)] next_action: Option<NextAction> }
 
-pub fn escape_path_segment(segment: &str) -> String {
-    segment.bytes().fold(String::with_capacity(segment.len()), |mut out, b| {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') { out.push(b as char); } else { let _ = write!(out, "%{b:02X}"); }
-        out
-    })
-}
-
 impl Client {
     pub fn new(base_url: impl Into<String>, api_key: impl Into<String>) -> Self {
         let http = reqwest::Client::builder().use_rustls_tls().user_agent(USER_AGENT).build().expect("failed to build reqwest rustls client");
         Self::with_client(base_url, api_key, http)
     }
     pub fn with_client(base_url: impl Into<String>, api_key: impl Into<String>, http: reqwest::Client) -> Self {
-        Self { base_url: base_url.into().trim_end_matches('/').to_owned(), api_key: api_key.into(), http }
+        Self { base_url: base_url.into().trim_end_matches('/').to_owned(), api_key: api_key.into(), user_token: None, http }
     }
+    /// Sends `X-Forvalte-User-Token` so a publishable key acts for one signed-in user.
+    pub fn with_user_token(mut self, user_token: impl Into<String>) -> Self { self.user_token = Some(user_token.into()); self }
     fn cpath(&self, id: &str, suffix: &str) -> String { format!("{}/v1/customers/{}{suffix}", self.base_url, escape_path_segment(id)) }
 
     async fn send<B: Serialize + ?Sized, R: DeserializeOwned>(
         &self, method: Method, url: String, auth: bool, key: Option<&IdempotencyKey>, body: Option<&B>,
     ) -> Result<R, ForvalteError> {
         let mut req = self.http.request(method, url).header(reqwest::header::USER_AGENT, USER_AGENT);
-        if auth { req = req.bearer_auth(&self.api_key); }
+        if auth {
+            req = req.bearer_auth(&self.api_key);
+            if let Some(tok) = &self.user_token { req = req.header("X-Forvalte-User-Token", tok); }
+        }
         if let Some(k) = key { req = req.header("Idempotency-Key", k.as_str()); }
         if let Some(b) = body { req = req.json(b); }
         let resp = req.send().await.map_err(|e| ForvalteError::transport(e.to_string()))?;
@@ -55,6 +56,7 @@ impl Client {
     }
 
     pub async fn offerings(&self) -> Result<Offerings, ForvalteError> { self.send::<(), _>(Method::GET, format!("{}/v1/offerings", self.base_url), true, None, None).await }
+    pub async fn identify(&self, cid: &str, req: &IdentifyRequest) -> Result<IdentifiedCustomer, ForvalteError> { self.send(Method::PUT, self.cpath(cid, ""), true, None, Some(req)).await }
     pub async fn entitlement(&self, cid: &str) -> Result<Entitlement, ForvalteError> { self.send::<(), _>(Method::GET, self.cpath(cid, "/entitlement"), true, None, None).await }
     pub async fn purchase_context(&self, cid: &str, req: &PurchaseContextRequest, key: &IdempotencyKey) -> Result<PurchaseContext, ForvalteError> { self.send(Method::POST, self.cpath(cid, "/purchase-contexts"), true, Some(key), Some(req)).await }
     /// Microsoft Store evidence goes to its own transactions endpoint.

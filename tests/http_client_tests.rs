@@ -349,3 +349,35 @@ async fn checkout_serializes_optional_provider() {
     assert_eq!(serde_json::from_str::<serde_json::Value>(&reqs[0].body).unwrap(),
         serde_json::json!({"offeringId":"hosted_monthly","quantity":2,"provider":"paypal"}));
 }
+
+#[tokio::test]
+async fn identify_sends_put_without_idempotency_key_and_supports_user_token() {
+    use forvalte::types::IdentifyRequest;
+
+    let (base, captured) = spawn_mock_server(vec![
+        (200, r#"{"id":"org/user|1"}"#),
+        (200, r#"{"id":"org/user|1"}"#),
+    ]).await;
+
+    let srv_client = Client::new(&base, "fvt_sec_test");
+    let res = srv_client.identify("org/user|1", &IdentifyRequest::default()).await.unwrap();
+    assert_eq!(res.id, "org/user|1");
+
+    let pub_client = Client::new(&base, "fvt_pub_test").with_user_token("oidc.secret.jwt");
+    assert!(!format!("{pub_client:?}").contains("oidc.secret.jwt"));
+    let res = pub_client.identify("org/user|1", &IdentifyRequest::default().with_name("").with_email("ada@example.test")).await.unwrap();
+    assert_eq!(res.id, "org/user|1");
+
+    let reqs = captured.lock().await;
+    assert_eq!(reqs[0].method_and_path, "PUT /v1/customers/org%2Fuser%7C1 HTTP/1.1");
+    assert_eq!(reqs[0].body, "{}");
+    assert!(reqs[0].headers.to_ascii_lowercase().contains("authorization: bearer fvt_sec_test"));
+    assert!(!reqs[0].headers.to_ascii_lowercase().contains("idempotency-key:"));
+    assert!(!reqs[0].headers.to_ascii_lowercase().contains("x-forvalte-user-token:"));
+
+    assert_eq!(reqs[1].method_and_path, "PUT /v1/customers/org%2Fuser%7C1 HTTP/1.1");
+    assert_eq!(reqs[1].body, r#"{"name":"","email":"ada@example.test"}"#);
+    assert!(reqs[1].headers.to_ascii_lowercase().contains("authorization: bearer fvt_pub_test"));
+    assert!(reqs[1].headers.to_ascii_lowercase().contains("x-forvalte-user-token: oidc.secret.jwt"));
+    assert!(!reqs[1].headers.to_ascii_lowercase().contains("idempotency-key:"));
+}

@@ -97,6 +97,24 @@
       }
     },
     "/v1/customers/{customerId}": {
+      "put": {
+        "operationId": "identifyCustomer",
+        "security": [{"serviceBearer": []}, {"publishableBearer": []}],
+        "summary": "Register or update a customer's display profile",
+        "description": "Call at signup, login or backfill with the URL-encoded stable external customer ID in the path. Body is {} or optional display-only name and/or email strings (omitted fields preserve current values; empty strings clear them). Repeatable without Idempotency-Key. Accepts the server key or the publishable key with a valid matching X-Forvalte-User-Token (anonymous $anon: registration is rejected). Never relies on caller email for ownership, never contacts payment providers, never grants access, charges or resets a released customer, and never changes GET semantics.",
+        "parameters": [{"$ref": "#/components/parameters/CustomerId"}, {"$ref": "#/components/parameters/UserToken"}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IdentifyCustomerRequest"}}}
+        },
+        "responses": {
+          "200": {"description": "Customer registered or updated", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IdentifiedCustomer"}}}},
+          "400": {"description": "invalid_request: malformed JSON, unknown field, invalid email or invalid customerId", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"description": "unauthenticated: missing/invalid credential, missing/invalid user token, or anonymous publishable registration", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "forbidden: X-Forvalte-User-Token subject does not match customerId", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "provider_unavailable or storage_unavailable; retry", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
       "delete": {
         "operationId": "deleteCustomer",
         "security": [
@@ -4468,6 +4486,25 @@
           "signedPayload"
         ],
         "additionalProperties": false
+      },
+      "IdentifyCustomerRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "description": "Optional display name. Omit to keep; send \"\" to clear. Display-only."},
+          "email": {
+            "description": "Optional bare display email (max 254 chars, no display name). Omit to keep; send \"\" to clear. Display-only; never used for ownership.",
+            "anyOf": [{"type": "string", "format": "email", "maxLength": 254}, {"const": ""}]
+          }
+        },
+        "examples": [{}, {"name": "Acme", "email": "owner@example.test"}, {"name": "", "email": ""}]
+      },
+      "IdentifiedCustomer": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {"id": {"type": "string", "minLength": 1, "description": "The same stable external customer ID passed in the path."}},
+        "examples": [{"id": "user_01J9EXAMPLE"}]
       },
       "CustomerRelease": {
         "type": "object",

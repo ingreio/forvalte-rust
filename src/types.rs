@@ -80,6 +80,37 @@ impl IdempotencyKey {
 impl fmt::Display for IdempotencyKey { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { f.write_str(&self.0) } }
 fn hex_bytes(bytes: &[u8]) -> String { bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut a, b| { let _ = write!(a, "{b:02x}"); a }) }
 
+pub fn escape_path_segment(segment: &str) -> String {
+    segment.bytes().fold(String::with_capacity(segment.len()), |mut out, b| {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') { out.push(b as char); } else { let _ = write!(out, "%{b:02X}"); }
+        out
+    })
+}
+
+/// Body for `PUT /v1/customers/{customerId}`. `None` preserves stored metadata; `Some("")` clears it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdentifyRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub email: Option<String>,
+}
+impl IdentifyRequest {
+    pub fn with_name(mut self, name: impl Into<String>) -> Self { self.name = Some(name.into()); self }
+    pub fn with_email(mut self, email: impl Into<String>) -> Self { self.email = Some(email.into()); self }
+    pub fn into_request(self, customer_id: &str) -> OfflineRequest<Self> { identify_request(customer_id, self) }
+}
+
+/// Offline HTTP request specification for custom transports (no `Idempotency-Key` required).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfflineRequest<B> { pub method: &'static str, pub path: String, pub body: B }
+impl<B: Serialize> OfflineRequest<B> {
+    pub fn url(&self, base_url: &str) -> String { format!("{}{}", base_url.trim_end_matches('/'), self.path) }
+    pub fn json_body(&self) -> Result<String, serde_json::Error> { serde_json::to_string(&self.body) }
+}
+pub fn identify_request(customer_id: &str, body: IdentifyRequest) -> OfflineRequest<IdentifyRequest> {
+    OfflineRequest { method: "PUT", path: format!("/v1/customers/{}", escape_path_segment(customer_id)), body }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "provider", rename_all = "snake_case")]
 pub enum PurchaseContext { Apple(AppleContext), Google(GoogleContext), Microsoft(MicrosoftContext) }
@@ -225,6 +256,7 @@ dto! {
     pub struct PlanChangeRequest { pub subscription_id: String, pub offering_id: String, #[serde(default, skip_serializing_if = "Option::is_none")] pub quantity: Option<u32> }
     pub struct StoreBillingWarning { pub provider: Provider, pub access_until: String, pub will_renew: bool, pub manage: String }
     pub struct CustomerRelease { pub released: bool, #[serde(default)] pub still_billed_by_store: Vec<StoreBillingWarning>, #[serde(default)] pub purchases_retained: u32 }
+    pub struct IdentifiedCustomer { pub id: String }
     pub struct SubscriptionSource {
         pub id: String, pub provider: Provider, pub status: Status, pub provider_status: String, pub plan_id: Option<String>,
         pub access_until: Option<String>, pub verified_at: String, pub capacity: u32, pub offering_id: Option<String>,
