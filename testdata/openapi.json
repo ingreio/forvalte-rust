@@ -1,0 +1,5376 @@
+{
+  "openapi": "3.1.1",
+  "info": {
+    "title": "Forvalte app-server API",
+    "version": "0.1.0",
+    "description": "Implemented Stripe, Apple and Google Play app-server contract, under integrated sandbox validation. One server-only credential scopes requests to an app, environment and identity issuer. Emlir authorizes its owner before calling. Catalog-write APIs are deferred. Google test purchases require acceptTestPurchases and use separate storage in production. Deployment and native team-purchase acceptance are not yet complete. Provider events use /v1/provider-events/{provider}/{app}. Public checkout return pages use /checkout/{app}/{result} (success or cancel). Optional stripe.appReturnUrl immediately returns to the app with only result=success|cancel appended to its configured query. The app must refresh entitlement; result is advisory, never proof of payment. Without appReturnUrl, existing return instructions remain. Trials are marked used only by verified trial/introductory subscription evidence, never by creating checkout. Production apps may opt in to Apple Sandbox purchases without any caller environment selection. Contexts work in either environment; verified evidence selects a separate scope. Plain entitlement reads prefer production access, otherwise Sandbox access, and report environment. Deletion releases both scopes; billing state is never merged."
+  },
+  "servers": [
+    {
+      "url": "https://forvalte.example.invalid",
+      "description": "Documentation placeholder; no deployed server"
+    }
+  ],
+  "security": [
+    {
+      "serviceBearer": []
+    }
+  ],
+  "paths": {
+    "/healthz": {
+      "get": {
+        "operationId": "health",
+        "summary": "Process health",
+        "description": "Implemented; deployment acceptance is tracked in docs/VALIDATION.md.",
+        "responses": {
+          "200": {
+            "description": "Process is up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Health"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [],
+        "security": []
+      }
+    },
+    "/v1/offerings": {
+      "get": {
+        "operationId": "listOfferings",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Read configured offerings",
+        "description": "Implemented; deployment acceptance is tracked in docs/VALIDATION.md.",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Offerings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or processing unavailable; never implies inactive access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/v1/customers/{customerId}": {
+      "delete": {
+        "operationId": "deleteCustomer",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Release billing for a deleted app account",
+        "description": "Call when the app deletes the owner's account. Expires any open Stripe Checkout of this customer and cancels, immediately at Stripe, any Stripe subscription that has not ended. Then one transaction removes the customer's subscriptions, provider links and ordinary operations (release receipts are retained) in this app/environment/issuer scope. The customer identity (its ID, which is the Apple appAccountToken) and its trial marker are kept: the same login later restores its still-active Apple subscription; a different login never can (409 purchase_owned_by_another_customer). Until the same login restores or starts a purchase, notifications for its released Apple subscriptions attach nothing. Apple subscriptions cannot be cancelled by Forvalte; the response lists those still granting access so the app can tell the user to cancel them in the App Store. The provider-event inbox is kept. An unknown subject returns released false. No request body. Same-key retries replay the stored first response, including its Apple warning. A new key recomputes the warning from retained status/expiry facts until the known paid/grace period ends; these facts grant no access and schedule no polling. When Apple Sandbox acceptance is enabled, release both scopes. Each stores its own receipt; a partial failure returns 503 nextAction retry, and retrying the same key completes the remaining scope. The response combines release flags and cancellation warnings.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/UserToken"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Billing released, or no customer existed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerRelease"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "provider_unavailable: Stripe or storage unavailable; nothing was released locally. Retry the deletion.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customerId}/entitlement": {
+      "get": {
+        "operationId": "getEntitlement",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Read derived customer access",
+        "description": "Read verified access and all subscription sources. An unknown subject has inactive access. Unresolved verification without valid cached access returns 503. Capacity is the maximum currently valid source capacity, never summed. accessUntil is the latest verified valid end; evaluate each source's capacity and expiry together. No environment selector is required: return granting production access first, otherwise granting Sandbox access when the app accepts it. Return one complete view with environment, never merged capacity or subscriptions.",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Entitlement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or processing unavailable; never implies inactive access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/UserToken"
+          }
+        ]
+      }
+    },
+    "/v1/customers/{customerId}/checkout": {
+      "post": {
+        "operationId": "createCheckout",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Create hosted Checkout (Stripe or PayPal)",
+        "description": "Resolve the configured price and return URLs server-side. Optional provider selects \"stripe\" (default when Stripe is configured) or \"paypal\". Stripe uses payment mode for once offerings and subscription mode for recurring offerings; PayPal creates a subscription or one-time order. One-time plans use quantity 1 and have no trial. Ownership of the plan returns already_owned before a provider write. A checkout URL does not establish entitlement. For Stripe, new attempts first expire earlier open sessions; a completion race is synced before normal provider checks; unknown expiry stays purchase_pending; ambiguous creates are reconciled with their original key within 24 hours, then by paginated lookup of operation metadata within the linked customer; a retired attempt returns checkout_failed; a recovered paid session grants access even if Stripe no longer returns a Checkout URL.",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request, invalid_quantity or invalid_evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Coded conflict (see Error): idempotency_conflict, purchase_owned_by_another_customer, purchase_unbound, purchase_pending, other_provider_active, already_subscribed, no_manageable_subscription or billing_conflict; checkout_failed retires an old checkout attempt (nextAction purchase, use a new key) on checkout. already_owned means the customer already owns the one-time plan and omits nextAction.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or processing unavailable; never implies inactive access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/UserToken"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customerId}/portal": {
+      "post": {
+        "operationId": "createManagementLink",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Create a Stripe billing portal session",
+        "description": "Uses this owner's persisted Stripe customer. Body is {}. Apple management is handled by the native app through Apple's subscription settings.",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request, invalid_quantity or invalid_evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Coded conflict (see Error): idempotency_conflict, purchase_owned_by_another_customer, purchase_unbound, purchase_pending, other_provider_active, already_subscribed, no_manageable_subscription, approval_required (nextAction manage when PayPal requires buyer approval), or billing_conflict; checkout_failed retires an old checkout attempt (nextAction purchase, use a new key) on checkout.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or processing unavailable; never implies inactive access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/UserToken"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortalRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customerId}/seats": {
+      "put": {
+        "operationId": "updateSeats",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Update a specified per-seat Stripe or PayPal subscription quantity",
+        "description": "Updates the quantity of an owned per-seat Stripe or PayPal subscription using its existing price/plan. An unresolved seat or plan change returns 409 purchase_pending. When PayPal requires the buyer to approve the change, returns 409 approval_required with nextAction manage.",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Entitlement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request, invalid_quantity or invalid_evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Coded conflict (see Error): idempotency_conflict, purchase_owned_by_another_customer, purchase_unbound, purchase_pending, other_provider_active, already_subscribed, no_manageable_subscription, approval_required (nextAction manage when PayPal requires buyer approval), or billing_conflict; checkout_failed retires an old checkout attempt (nextAction purchase, use a new key) on checkout.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or processing unavailable; never implies inactive access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "Payment requires customer action. Capacity is not increased. Use the Stripe portal and a new operation key after resolving payment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/UserToken"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SeatsRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customerId}/plan": {
+      "put": {
+        "operationId": "changePlan",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Change a Stripe subscription's plan or billing period",
+        "description": "Changes one owned active or trialing Stripe subscription to the target offering's current Stripe price. The change applies immediately with always_invoice and error_if_incomplete. An existing trial keeps its end date. Choosing the current offering and quantity returns the entitlement without a Stripe write. Retries use the same Idempotency-Key and body.",
+        "responses": {
+          "200": {
+            "description": "Current entitlement after the verified plan change, a replay, or a no-op.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Entitlement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request for a malformed body or unknown offering, or invalid_quantity for a quantity refused by the target plan or price.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required (nextAction manage). Plan and capacity stay unchanged. The same key replays the decline. Use a new key after resolving payment.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "no_manageable_subscription, purchase_pending for an unresolved seat or plan change, idempotency_conflict, or billing_conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or processing unavailable; never implies inactive access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/UserToken"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanChangeRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customerId}/purchase-contexts": {
+      "post": {
+        "operationId": "createPurchaseContext",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Prepare a bound native purchase",
+        "description": "Select the Apple, Google or Microsoft Store product for the requested offering and capacity. A Microsoft context also returns short-lived Store service tickets the app passes to the Windows Store APIs to obtain its collections and purchase IDs; the purchase ticket is only for subscriptions. A Google subscription context also selects the base plan, eligible trial offer, or replacement. Subscription contexts check unresolved Stripe checkouts and continuing subscriptions. One-time contexts check existing ownership of the plan. The opaque appAccountToken is stable across retries. Context creation grants no access.",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseContext"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request, invalid_quantity or invalid_evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Coded conflict (see Error): idempotency_conflict, purchase_pending, other_provider_active, already_subscribed, already_owned or billing_conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or processing unavailable; never implies inactive access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/UserToken"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseContextRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customerId}/microsoft/transactions": {
+      "post": {
+        "operationId": "verifyMicrosoftTransaction",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Verify and associate a Microsoft Store purchase",
+        "description": "Query the Microsoft Store collections (and, for subscriptions, recurrence) APIs with the caller's Store ID keys, check the product is configured and the publisherUserId matches this customer, then persist the result. Verification is repeatable with the same input, so no Idempotency-Key is needed. Forvalte rechecks Store state on a schedule so refunds and lapses expire access.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/UserToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MicrosoftTransactionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: storeId or collectionsId missing, or purchaseContextId is not this customer's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Coded conflict (see Error): purchase_owned_by_another_customer, other_provider_active or billing_conflict.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "purchase_not_eligible: the Store product is not configured for this app. No access granted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "provider_unavailable, including a Microsoft Store not configured for this app; never implies inactive access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customerId}/purchases": {
+      "post": {
+        "operationId": "verifyPurchase",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Verify and associate native subscription evidence",
+        "description": "Verify Apple evidence, configured product and stable appAccountToken/lineage owner, then fetch and verify current server state. Only a durably persisted result returns state=verified; finish StoreKit only after that acknowledgement. Transient failure is 503 for same-key retry. Verified evidence selects production or the opted-in Sandbox database under the same caller-authorized subject. The context token is environment-neutral. Google Play accepts evidence {provider:google,purchaseToken} with an optional purchaseContextId that must belong to the customer if supplied. The authenticated app server authorizes the first bind; token ownership and replacement lineage survive release. Test evidence is accepted only by per-app opt-in, kept apart from real purchases.",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request, invalid_quantity or invalid_evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Coded conflict (see Error): idempotency_conflict, purchase_owned_by_another_customer, purchase_unbound, purchase_pending, other_provider_active, already_subscribed, no_manageable_subscription, approval_required (nextAction manage when PayPal requires buyer approval), or billing_conflict; checkout_failed retires an old checkout attempt (nextAction purchase, use a new key) on checkout.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or processing unavailable; never implies inactive access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "purchase_not_eligible: signature-verified unsupported product, ownership/type or quantity; nextAction finish. No access granted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/UserToken"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customerId}/restores": {
+      "post": {
+        "operationId": "restorePurchase",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Verify an already-owned native purchase",
+        "description": "Verify Apple evidence against the signed/persisted owner association. Wrong or unproven ownership returns 409 billing_conflict. Never transfer a purchase automatically. Unknown subjects return 409; identity creation cannot transfer another customer\u2019s purchase. Verified evidence selects production or the opted-in Sandbox database under the same caller-authorized subject. The context token is environment-neutral. Google Play accepts evidence {provider:google,purchaseToken} without purchaseContextId. The authenticated app server authorizes the first bind; token ownership and replacement lineage survive release. Test evidence is accepted only by per-app opt-in, kept apart from real purchases.",
+        "responses": {
+          "200": {
+            "description": "Successful operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request, invalid_quantity or invalid_evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Coded conflict (see Error): idempotency_conflict, purchase_owned_by_another_customer, purchase_unbound, purchase_pending, other_provider_active, already_subscribed, no_manageable_subscription, approval_required (nextAction manage when PayPal requires buyer approval), or billing_conflict; checkout_failed retires an old checkout attempt (nextAction purchase, use a new key) on checkout.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or processing unavailable; never implies inactive access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "purchase_not_eligible: signature-verified unsupported product, ownership/type or quantity; nextAction finish. No access granted.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/UserToken"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/provider-events/stripe/{app}": {
+      "post": {
+        "operationId": "receiveStripeAppEvent",
+        "summary": "Receive signed Stripe notifications for one app",
+        "security": [],
+        "description": "Verify provider signatures and app/environment association. Persist notification identity and reconciliation work before acknowledging. Duplicates are accepted; processing refetches canonical provider state. No app service credential or Idempotency-Key is used.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Stripe-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Raw Stripe Event JSON; signature verification requires the unchanged request bytes."
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Verified event persisted or already known"
+          },
+          "400": {
+            "description": "Invalid body or provider evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Verification/storage unavailable; provider should retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such app in this deployment."
+          }
+        }
+      }
+    },
+    "/v1/provider-events/apple/{app}": {
+      "post": {
+        "operationId": "receiveAppleAppEvent",
+        "summary": "Receive signed Apple notifications for one app",
+        "security": [],
+        "description": "Verify provider signatures and app/environment association. Persist notification identity and reconciliation work before acknowledging. Duplicates are accepted; processing refetches canonical provider state. No app service credential or Idempotency-Key is used. When the app enables apple.acceptSandboxPurchases, a second Sandbox verifier routes valid Sandbox notifications to a separate sandbox inbox and worker; production data and the production status API are never used for them.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppleNotification"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Verified event persisted or already known"
+          },
+          "400": {
+            "description": "Invalid body or provider evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Verification/storage unavailable; provider should retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such app in this deployment."
+          }
+        }
+      }
+    },
+    "/v1/customers/{customerId}/plan-sessions": {
+      "post": {
+        "operationId": "createPlanSession",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Create a hosted plan page session",
+        "description": "Creates the customer if needed and returns a single-use, 15-minute link to Forvalte's hosted plan page, where the signed-in user chooses a billing period and, for a per-seat plan, a quantity. platform stripe or paypal: the page starts Checkout through the same path as createCheckout (trial once, cross-provider block); Checkout returns to returnUrl with plan=done or plan=cancelled. platform apple or google: the page stores the choice and returns to returnUrl with plan=chosen; read it with getLatestPlanChoice. returnUrl must start with one of the app's configured planReturnUrls at a path boundary, be HTTPS without fragment, credentials, dot segments, braces or its own plan parameter, at most 2048 characters. The token is 32 random bytes and only its SHA-256 is stored, so a replay with the same Idempotency-Key returns the same session (id, expiresAt) behind a new url; the earlier url stops working. The URL is a capability: do not log it. The page serves the plan selected by planId, or the first configured plan when planId is omitted.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/UserToken"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanSessionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session created (or replayed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanSession"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request (platform, unknown planId, body or Idempotency-Key) or invalid_return_url",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "plan_sessions_unconfigured: the app has no planReturnUrls",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "idempotency_conflict, or plan_session_ended (a replay whose session was deleted; use a new key)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "storage_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customerId}/plan-sessions/latest": {
+      "get": {
+        "operationId": "getLatestPlanChoice",
+        "security": [
+          {
+            "serviceBearer": []
+          },
+          {
+            "publishableBearer": []
+          }
+        ],
+        "summary": "Read and consume the latest Apple or Google plan choice",
+        "description": "Returns the customer's newest Apple or Google choice saved on the plan page within the last 24 hours and, in the same transaction, marks it and every older unread choice for that platform consumed. A second read, or a concurrent one, returns 404 no_plan_choice, so the app opens the store's purchase sheet once. There is no separate consume operation. The choice is a preference, not a purchase: buy through purchase-contexts and purchases as usual.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/UserToken"
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "apple",
+                "google"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The unread choice, now consumed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanChoice"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: platform must be apple or google",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no_plan_choice (nothing unread, or unknown customer) or plan_sessions_unconfigured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "storage_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plans/{token}": {
+      "get": {
+        "operationId": "showPlanPage",
+        "summary": "Hosted plan page",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "The page capability from a plan session URL: 43 base64url characters. Never log it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          }
+        ],
+        "description": "Server-rendered, no script. Headers: Cache-Control no-store, Referrer-Policy no-referrer, X-Content-Type-Options nosniff and a CSP of default-src 'none' with a hashed style-src, font-src/img-src 'self', form-action limited to the page, Stripe Checkout (stripe) and the return URL's origin, base-uri 'none' and frame-ancestors 'none'. The page never shows a raw error.",
+        "responses": {
+          "200": {
+            "description": "Plan choice form",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or malformed link",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Link already used, or the customer already subscribes (through the other store or this one)",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Link expired",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Storage unavailable; reload",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "submitPlanPage",
+        "summary": "Submit the plan choice",
+        "security": [],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "The page capability from a plan session URL: 43 base64url characters. Never log it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          }
+        ],
+        "description": "Form submit from the page. Requires the session's CSRF token; a cross-site Sec-Fetch-Site, or an Origin or Referer from another origin, is refused. The first successful submit completes the session (single use).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/PlanForm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "303": {
+            "description": "stripe: to Stripe Checkout; apple: to returnUrl with plan=chosen",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Choice outside the offered periods/seats, or no App Store product for it; the form is shown again",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "CSRF token or origin check failed",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Link already used, other store active, already subscribed, or an earlier checkout still settling (retry form)",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Link expired",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or storage unavailable; the form is shown again with Try again",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plans/assets/{file}": {
+      "get": {
+        "operationId": "planPageAsset",
+        "summary": "Plan page font or mark",
+        "security": [],
+        "parameters": [
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{0,62}\\.(ttf|svg)$"
+            }
+          }
+        ],
+        "description": "Embedded fonts and marks named by app themes. Served with nosniff and a sandboxing CSP.",
+        "responses": {
+          "200": {
+            "description": "The asset",
+            "content": {
+              "font/ttf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/svg+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not an embedded asset"
+          }
+        }
+      }
+    },
+    "/v1/provider-events/google/{app}": {
+      "post": {
+        "operationId": "googlePushForApp",
+        "summary": "Receive authenticated Google Play RTDN push",
+        "security": [
+          {
+            "googlePushOIDC": []
+          }
+        ],
+        "description": "Google-signed OIDC push only. Validates configured audience, issuer, verified service-account email, Pub/Sub subscription and package. Re-reads subscriptionsv2 before durable enqueue and in the worker; no client-reported state grants access. Full voided refunds affect the matching current order only. Unknown tokens stay unbound. Single-app alias is available only with one app.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GooglePush"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Verified event persisted or already known"
+          },
+          "400": {
+            "description": "Invalid body or provider evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Verification/storage unavailable; provider should retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such app in this deployment."
+          },
+          "401": {
+            "description": "Missing or invalid Google OIDC push token"
+          }
+        }
+      }
+    },
+    "/v1/provider-events/paypal/{app}": {
+      "post": {
+        "operationId": "receivePayPalAppEvent",
+        "summary": "Receive signed PayPal webhook notifications for one app",
+        "security": [],
+        "description": "Verify PayPal webhook signatures using the Paypal-* transmission headers and app/environment association. Persist notification identity and reconciliation work before acknowledging. Duplicates are accepted; processing refetches canonical provider state. No app service credential or Idempotency-Key is used.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Paypal-Auth-Algo",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Paypal-Cert-Url",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Paypal-Transmission-Id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Paypal-Transmission-Sig",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Paypal-Transmission-Time",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Raw PayPal webhook event JSON; signature verification requires the unchanged request bytes."
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Verified event persisted or already known"
+          },
+          "400": {
+            "description": "invalid_notification: invalid body or notification signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such app in this deployment or PayPal is not configured."
+          },
+          "503": {
+            "description": "provider_unavailable, storage_unavailable or webhook_unconfigured; provider should retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/checkout/{app}/paypal/return": {
+      "get": {
+        "operationId": "paypalCheckoutReturn",
+        "summary": "Verify approved PayPal subscription or capture order and redirect",
+        "security": [],
+        "description": "Public return route for PayPal subscriptions and one-time orders (sandbox deployments also serve /sandbox/checkout/{app}/paypal/return). Verifies the approved subscription or captures the approved order from PayPal's own record before redirecting (303) to the configured success URL. The query alone never grants access.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "subscription_id",
+            "in": "query",
+            "required": false,
+            "description": "Approved PayPal subscription ID returned by PayPal.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": false,
+            "description": "Approved PayPal one-time order ID returned by PayPal.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Verified or captured; redirects to the configured PayPal success URL.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request when neither subscription_id nor token is present",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app or PayPal is not configured."
+          },
+          "409": {
+            "description": "Conflict with customer or catalog state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Order or subscription was not approved for capture/grant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or storage unavailable; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/licenses": {
+      "post": {
+        "operationId": "issueDirectLicense",
+        "summary": "Issue a signed license for a configured plan",
+        "description": "The server key selects the app and environment. The same Idempotency-Key and body replay the original response within that scope.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueDirectLicenseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Issued license and refresh key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/IssuedLicense"
+                    },
+                    {
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A server credential is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "idempotency_conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Licensing or storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/licenses/{licenseId}": {
+      "patch": {
+        "operationId": "extendLicense",
+        "summary": "Update a direct license and sign it again",
+        "description": "Omitted fields keep their current values. Send an empty expiresAt to make the license perpetual. The update can be made without an Idempotency-Key.",
+        "parameters": [
+          {
+            "name": "licenseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LicenseChanges"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated signed license",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/RefreshedLicense"
+                    },
+                    {
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A server credential is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "license_inactive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "license_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "store_managed_license",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Licensing or storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "revokeLicense",
+        "summary": "Revoke refresh access for a direct or store-backed license",
+        "description": "An already revoked license returns the same result. Offline verification of a previously signed license follows its original expiry.",
+        "parameters": [
+          {
+            "name": "licenseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokedLicense"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A server credential is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "license_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Licensing or storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customerId}/licenses": {
+      "post": {
+        "operationId": "issueLicense",
+        "summary": "Issue a signed license and a refresh key",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed license and refresh key. The original response is replayed for the same request and idempotency key.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedLicense"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, missing idempotency key, or more than one active plan when planId is omitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid service credential",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "no_active_entitlement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency key reused with different inputs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "licenses_not_configured or billing unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssueLicenseRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/apps/{app}/licenses/refresh": {
+      "post": {
+        "operationId": "refreshLicense",
+        "summary": "Refresh a signed license",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LicenseApp"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newly signed license for current access",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshedLicense"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid JSON request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "invalid_license_key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "license_inactive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the refresh window resets"
+              }
+            }
+          },
+          "503": {
+            "description": "licenses_not_configured or billing unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshLicenseRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/apps/{app}/licenses/exchange": {
+      "post": {
+        "operationId": "exchangeLicense",
+        "summary": "Exchange a store one-time purchase for a signed license",
+        "description": "Public: the store's signed purchase is the proof, so there is no server credential or Idempotency-Key. Apple Non-Consumable, Google Play one-time and Microsoft Store durable products only. Microsoft sends {provider:microsoft, storeId, collectionsId} at the top level; Forvalte verifies it with the Store collections API. A purchase already held by a customer stays with that customer; otherwise it is held by an anonymous store-backed customer. Repeating the exchange returns the same licenseKey. Production never exchanges Apple Sandbox or Google test purchases.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LicenseApp"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Signed license and its refresh key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedLicense"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request or invalid_evidence",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "license_inactive: the purchase was refunded, revoked or voided, or is not yet paid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "purchase_not_eligible: the verified product is not a one-time plan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the exchange window resets"
+              }
+            }
+          },
+          "503": {
+            "description": "licenses_not_configured, provider_unavailable or billing unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  { "$ref": "#/components/schemas/ExchangeLicenseRequest" },
+                  { "$ref": "#/components/schemas/MicrosoftLicenseExchangeRequest" }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/apps/{app}/license-keys": {
+      "get": {
+        "operationId": "listLicenseKeys",
+        "summary": "List the app's Ed25519 verification keys",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LicenseApp"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active and retired verification keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicensePublicKeys"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                },
+                "example": "public, max-age=300"
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "licenses_not_configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+        "/buy/{app}/{offering}": {
+      "get": {
+        "operationId": "buyOnce",
+        "summary": "Start an accountless one-time purchase",
+        "description": "Public; no account or credential. Creates a Stripe payment-mode Checkout session for a one-time (`once`) offering of an app with licenses configured, and redirects the buyer to it. Stripe collects the buyer's email. The deployment's publicBaseUrl is required. The session carries forvalte_app, forvalte_environment, forvalte_flow=hosted_buy, forvalte_plan, forvalte_offering and forvalte_price metadata.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LicenseApp"
+          },
+          {
+            "name": "offering",
+            "in": "path",
+            "required": true,
+            "description": "A one-time offering ID",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Redirect to Stripe Checkout",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app or not a one-time offering",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "licenses_not_configured, buy_not_configured, or Checkout could not be created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+        "/buy/{app}/complete": {
+      "get": {
+        "operationId": "completeBuy",
+        "summary": "Hosted purchase return page",
+        "description": "Public; the Checkout session ID in the query is the buyer's capability. Reads the paid session back from Stripe, verifies its app, environment, flow, offering and price, records the purchase for the buyer's normalized email (customer `email:<lowercase email>`), issues the license once per session and renders the .lic and license key. A reload shows the same license and sends nothing again. Delivery: the app's own SMTP `mail`, else a signed `license.issued` event when `events` is configured, else the page alone. Headers: Cache-Control no-store, Referrer-Policy no-referrer.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LicenseApp"
+          },
+          {
+            "name": "session_id",
+            "in": "query",
+            "required": true,
+            "description": "Stripe Checkout session ID. Never log it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^cs_[A-Za-z0-9_]{1,200}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "License page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed session_id",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Purchase refunded or disputed",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Session does not belong to this app's hosted purchases",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Payment not confirmed yet or provider unavailable; reload",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+        "/buy/{app}/cancel": {
+      "get": {
+        "operationId": "cancelBuy",
+        "summary": "Hosted purchase cancelled page",
+        "description": "Public page shown when the buyer leaves Checkout; links back to the app's configured cancel URL.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LicenseApp"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancellation page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+        "/v1/apps/{app}/licenses/recover": {
+      "post": {
+        "operationId": "recoverLicense",
+        "summary": "Email a lost license to its buyer",
+        "description": "Public and rate limited per address and per email. Always answers 200 {sent:true} for a valid email, whether or not it bought anything. If `email:<lowercase email>` owns an active one-time purchase, a freshly signed license is emailed through the app's SMTP account, or queued as a signed license.issued event when only `events` is configured. The license key is shown once at purchase and cannot be recovered.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/LicenseApp"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoverLicenseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoverLicenseResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "rate_limited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "licenses_not_configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "publishableBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Publishable key, safe to embed in clients. Reads offerings; on customer routes it also needs X-Forvalte-User-Token: an OIDC JWT from the app's issuer whose sub equals the path customerId (or, when the app enables anonymous clients, a customerId of the form $anon:<uuid>). Licence minting stays server-only."
+      },
+      "serviceBearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Server-only credential for the configured app, environment and identity issuer. Never embedded in clients. Emlir enforces owner permissions before proxying."
+      },
+      "googlePushOIDC": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Google-signed Pub/Sub OIDC token: accounts.google.com issuer, configured audience, verified configured push service-account email."
+      }
+    },
+    "parameters": {
+      "UserToken": {
+        "name": "X-Forvalte-User-Token",
+        "in": "header",
+        "required": false,
+        "description": "OIDC JWT proving the caller is the path customer. Required with the publishable key unless the app allows anonymous $anon:<uuid> customers; ignored with the server key.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "CustomerId": {
+        "name": "customerId",
+        "in": "path",
+        "required": true,
+        "description": "Stable subject from the app-configured identity issuer. Authorized by the calling application server.",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "description": "Stable key for one logical write, scoped by app, environment, customer and operation kind. Reuse the same key/body for transport retries. A 402 payment outcome replays on its old key; retry after fixing payment with a NEW key.",
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        }
+      },
+      "LicenseApp": {
+        "name": "app",
+        "in": "path",
+        "required": true,
+        "description": "Configured app ID",
+        "schema": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "schemas": {
+      "Health": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "additionalProperties": false
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 1
+              },
+              "message": {
+                "type": "string",
+                "minLength": 1
+              },
+              "requestId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "nextAction": {
+                "type": "string",
+                "enum": [
+                  "purchase",
+                  "change_capacity",
+                  "restore",
+                  "manage",
+                  "retry",
+                  "finish"
+                ],
+                "description": "Allowed next action. retry: repeat later (same key for a 503). finish: finish this exact verified but permanently ineligible Apple transaction. purchase after checkout_failed: start a new attempt with a new key."
+              }
+            },
+            "required": [
+              "code",
+              "message",
+              "requestId"
+            ],
+            "additionalProperties": false,
+            "allOf": [
+              {
+                "if": {
+                  "properties": {
+                    "code": {
+                      "const": "provider_unavailable"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "nextAction"
+                  ],
+                  "properties": {
+                    "nextAction": {
+                      "const": "retry"
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "code": {
+                      "const": "purchase_not_eligible"
+                    }
+                  },
+                  "required": [
+                    "code"
+                  ]
+                },
+                "then": {
+                  "required": [
+                    "nextAction"
+                  ],
+                  "properties": {
+                    "nextAction": {
+                      "const": "finish"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ],
+        "additionalProperties": false,
+        "description": "Every refusal carries a stable error.code; messages are fixed text and never contain provider responses. Codes: 400 invalid_request (malformed input or unknown offering/context), 400 invalid_quantity (quantity outside the offering's capacity range, a flat-plan quantity other than 1, a flat-plan seat change, or no App Store product for that capacity), 400 invalid_evidence (provider evidence failed verification), 400 invalid_notification (provider event signature, version or environment invalid), 401 unauthenticated, 402 payment_required (nextAction manage), 409 idempotency_conflict (this Idempotency-Key was used for a different request), 409 purchase_owned_by_another_customer (Apple evidence bound to another login's appAccountToken or customer), 409 purchase_unbound (Apple evidence without this app's appAccountToken, e.g. bought in Settings), 409 purchase_pending (an open checkout or unresolved provider write; nextAction retry), 409 other_provider_active (a subscription through another store grants access or has not ended; nextAction manage), 409 already_subscribed (a Stripe subscription already exists or a purchase context would add another Apple plan; nextAction change_capacity, or manage when unpaid), 409 no_manageable_subscription (no matching subscription or Stripe customer; nextAction purchase), 409 approval_required (PayPal needs buyer approval for a seat change; nextAction manage), 409 billing_conflict (other conflict with current provider state), 503 provider_unavailable (provider outage or unverified state; never means inactive; nextAction retry), 503 storage_unavailable, 503 webhook_unconfigured. trial_used is not a refusal: checkout omits the trial once it is used. 422 purchase_not_eligible: verified unsupported Apple ownership/type/quantity or unmapped product; nextAction finish. 409 checkout_failed: old Checkout attempt retired or ended; nextAction purchase with a new key. Apps also finish purchase_owned_by_another_customer and purchase_unbound. Every provider_unavailable includes nextAction retry. 409 already_owned: this customer already owns the one-time plan. The response omits nextAction.",
+        "examples": [
+          {
+            "error": {
+              "code": "purchase_not_eligible",
+              "message": "This verified purchase is not eligible.",
+              "requestId": "synthetic-request",
+              "nextAction": "finish"
+            }
+          },
+          {
+            "error": {
+              "code": "checkout_failed",
+              "message": "Start a new purchase with a new key.",
+              "requestId": "synthetic-request",
+              "nextAction": "purchase"
+            }
+          },
+          {
+            "error": {
+              "code": "already_owned",
+              "message": "This customer already owns the plan.",
+              "requestId": "req_example"
+            }
+          }
+        ]
+      },
+      "StripeMapping": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "stripe"
+            ]
+          },
+          "priceId": {
+            "type": "string",
+            "pattern": "^price_[A-Za-z0-9]+$"
+          },
+          "quantityMode": {
+            "type": "string",
+            "enum": [
+              "per_seat",
+              "fixed"
+            ]
+          },
+          "pricingMode": {
+            "type": "string",
+            "enum": [
+              "volume_total",
+              "per_unit"
+            ]
+          },
+          "unitAmount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Stripe amount for one unit for one billing period, in the currency's minor unit. Present for per_unit pricing. Multiply by the requested quantity to display the total."
+          },
+          "maximumQuantity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Largest sellable seat count for this offering, bounded by the plan and validated Stripe price. Omitted when unbounded or flat."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[a-z]{3}$"
+          },
+          "amounts": {
+            "type": "array",
+            "description": "Totals per capacity for one billing period, in the currency's minor unit. For volume_total pricing, the totals come from validated fixed price tiers. For per_unit pricing, this convenience table lists unitAmount multiplied by capacity over the hosted plan page's seat range, from the plan minimum through its maximum or 25 when unbounded. Clients should use unitAmount and the offering's capacity to price and select seats. The table does not limit purchases or seat changes. Omitted for flat plans.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "capacity": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "amount": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "capacity",
+                "amount"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "provider",
+          "priceId",
+          "quantityMode",
+          "currency"
+        ],
+        "additionalProperties": false
+      },
+      "AppleMapping": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "apple"
+            ]
+          },
+          "productId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "quantityMode": {
+            "type": "string",
+            "enum": [
+              "fixed_capacity",
+              "fixed"
+            ]
+          }
+        },
+        "required": [
+          "provider",
+          "productId",
+          "quantityMode"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "quantityMode": {
+              "const": "fixed_capacity"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "capacity"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "capacity"
+            ]
+          }
+        }
+      },
+      "SubscriptionSource": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "stripe",
+              "apple",
+              "google",
+              "paypal"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "trialing",
+              "active",
+              "ending",
+              "grace",
+              "inactive"
+            ]
+          },
+          "providerStatus": {
+            "type": "string",
+            "minLength": 1
+          },
+          "accessUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "willRenew": {
+            "type": "boolean",
+            "description": "False after cancellation (Stripe cancel_at_period_end, Apple auto-renew off) or without access."
+          },
+          "renewsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Next renewal when willRenew; the trial end while trialing."
+          },
+          "capacityAtRenewal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Capacity after the next renewal; null when it will not renew. Apple: capacity of the verified renewal info's autoRenewProductId (a pending downgrade or period change). Stripe changes apply immediately."
+          },
+          "trialEndsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "End of a current Stripe trial, or of a current Apple introductory offer period."
+          },
+          "manage": {
+            "type": "string",
+            "enum": [
+              "stripe_portal",
+              "app_store",
+              "google_play",
+              "paypal"
+            ],
+            "description": "Where the owner manages or cancels this subscription."
+          },
+          "offeringId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Current configured offering; null for a legacy snapshot until reconciliation.",
+            "minLength": 1
+          },
+          "interval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "month",
+              "year",
+              null
+            ],
+            "description": "Current offering period: hosted_monthly maps to month; hosted_yearly maps to year. Null when offeringId is unknown."
+          },
+          "offeringIdAtRenewal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Verified pending Apple monthly/yearly change, only while the source will renew. Null for unchanged period, unknown renewal product, cancellation, expiration or Stripe.",
+            "minLength": 1
+          },
+          "intervalAtRenewal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "month",
+              "year",
+              null
+            ],
+            "description": "Period of offeringIdAtRenewal; null without a pending period change."
+          },
+          "planId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "description": "Plan associated with this source, or null when the plan is unknown."
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "status",
+          "providerStatus",
+          "accessUntil",
+          "verifiedAt",
+          "capacity",
+          "willRenew",
+          "renewsAt",
+          "capacityAtRenewal",
+          "trialEndsAt",
+          "manage",
+          "offeringId",
+          "interval",
+          "offeringIdAtRenewal",
+          "intervalAtRenewal",
+          "planId"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "id": "sub_apple_example",
+            "provider": "apple",
+            "status": "active",
+            "providerStatus": "active",
+            "accessUntil": "2026-12-09T19:00:00Z",
+            "verifiedAt": "2026-11-09T19:00:00Z",
+            "capacity": 3,
+            "willRenew": true,
+            "renewsAt": "2026-12-09T19:00:00Z",
+            "capacityAtRenewal": 3,
+            "trialEndsAt": null,
+            "manage": "app_store",
+            "offeringId": "hosted_monthly",
+            "interval": "month",
+            "offeringIdAtRenewal": "hosted_yearly",
+            "intervalAtRenewal": "year",
+            "planId": "hosted"
+          }
+        ]
+      },
+      "Entitlement": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "trialing",
+              "active",
+              "ending",
+              "grace",
+              "inactive"
+            ]
+          },
+          "grants": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "description": "One boolean for every entitlement name configured for this app. True if any current source grants that entitlement."
+          },
+          "endsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "subscriptions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubscriptionSource"
+            }
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "accessUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "trialEligible": {
+            "type": "boolean",
+            "description": "Whether this customer is eligible for a Stripe Checkout trial on a plan with trialDays greater than zero. A trial is offered once per customer and survives account deletion. Apple and Google decide their own introductory-offer eligibility."
+          },
+          "capacityAtRenewal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Largest capacity among sources that will renew; null when none will."
+          },
+          "nextActions": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "purchase",
+                "change_capacity",
+                "change_plan",
+                "restore",
+                "manage"
+              ]
+            },
+            "description": "change_plan is available when the governing subscription is Stripe, its entitlement status is active or trialing, and the app has at least one alternative offering."
+          },
+          "offeringId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Offering of the access-granting source selected by latest access boundary, then smallest provider subscription ID on ties. Null without access or until that source has reconciled.",
+            "minLength": 1
+          },
+          "interval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "month",
+              "year",
+              null
+            ],
+            "description": "Current offering period: hosted_monthly maps to month; hosted_yearly maps to year. Null when offeringId is unknown."
+          },
+          "offeringIdAtRenewal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pending Apple offering change of the selected access-granting source; null when none is known or it will not renew.",
+            "minLength": 1
+          },
+          "intervalAtRenewal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "month",
+              "year",
+              null
+            ],
+            "description": "Period of offeringIdAtRenewal; null without a pending period change."
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "stripe",
+              "apple",
+              "google",
+              "paypal",
+              null
+            ],
+            "description": "Selected access-granting source: latest access boundary, then smallest provider subscription ID on ties; the same source supplies offeringId and interval. Null without granted access."
+          },
+          "renewsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Selected source renewal boundary (trial end during a Stripe trial). Null when it will not renew or no future renewal boundary is known, including grace after the recorded period end."
+          },
+          "willRenew": {
+            "type": "boolean",
+            "description": "Selected source renewal state; false without access, after cancellation, or while provisional Apple renewal is unknown. May be true in grace while renewsAt is null."
+          },
+          "manage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "stripe_portal",
+              "app_store",
+              "google_play",
+              "paypal",
+              null
+            ],
+            "description": "Management destination of the selected access-granting source; null without granted access."
+          },
+          "provisional": {
+            "type": "boolean",
+            "description": "True while the selected source grants access from a verified Apple transaction awaiting status. False without access or with confirmed status."
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "production",
+              "sandbox"
+            ],
+            "description": "Source of the selected entitlement. Production deployments include this field: production access takes precedence; opted-in Sandbox access is returned only when production grants no access. Inactive views use production. Standalone sandbox deployments retain their existing response shape."
+          },
+          "entitlements": {
+            "type": "object",
+            "description": "One entry per catalog entitlement. For each name, the granting source with the latest access boundary wins, then the smallest provider subscription ID on ties.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/EntitlementAccess"
+            }
+          },
+          "purchases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OneTimePurchase"
+            }
+          }
+        },
+        "required": [
+          "plan",
+          "status",
+          "grants",
+          "endsAt",
+          "subscriptions",
+          "capacity",
+          "accessUntil",
+          "trialEligible",
+          "capacityAtRenewal",
+          "nextActions",
+          "offeringId",
+          "interval",
+          "offeringIdAtRenewal",
+          "intervalAtRenewal",
+          "provider",
+          "renewsAt",
+          "willRenew",
+          "manage",
+          "provisional",
+          "entitlements",
+          "purchases"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "plan": "hosted",
+            "status": "active",
+            "grants": {
+              "access": true
+            },
+            "endsAt": null,
+            "subscriptions": [
+              {
+                "id": "sub_example",
+                "provider": "stripe",
+                "status": "active",
+                "providerStatus": "active",
+                "accessUntil": "2026-12-09T19:00:00Z",
+                "verifiedAt": "2026-11-09T19:00:00Z",
+                "capacity": 2,
+                "willRenew": true,
+                "renewsAt": "2026-12-09T19:00:00Z",
+                "capacityAtRenewal": 2,
+                "trialEndsAt": null,
+                "manage": "stripe_portal",
+                "offeringId": "hosted_monthly",
+                "interval": "month",
+                "offeringIdAtRenewal": null,
+                "intervalAtRenewal": null,
+                "planId": "hosted"
+              }
+            ],
+            "capacity": 2,
+            "accessUntil": "2026-12-09T19:00:00Z",
+            "trialEligible": false,
+            "capacityAtRenewal": 2,
+            "nextActions": [
+              "change_capacity",
+              "change_plan",
+              "manage"
+            ],
+            "offeringId": "hosted_monthly",
+            "interval": "month",
+            "offeringIdAtRenewal": null,
+            "intervalAtRenewal": null,
+            "provider": "stripe",
+            "renewsAt": "2026-12-09T19:00:00Z",
+            "willRenew": true,
+            "manage": "stripe_portal",
+            "provisional": false,
+            "environment": "production",
+            "entitlements": {
+              "access": {
+                "active": true,
+                "status": "active",
+                "planId": "hosted",
+                "offeringId": "hosted_monthly",
+                "interval": "month",
+                "capacity": 2,
+                "capacityAtRenewal": 2,
+                "accessUntil": "2026-12-09T19:00:00Z",
+                "renewsAt": "2026-12-09T19:00:00Z",
+                "willRenew": true,
+                "provider": "stripe",
+                "manage": "stripe_portal"
+              }
+            },
+            "purchases": []
+          },
+          {
+            "plan": "hosted",
+            "status": "active",
+            "grants": {
+              "access": true
+            },
+            "endsAt": null,
+            "subscriptions": [
+              {
+                "id": "sub_apple_example",
+                "provider": "apple",
+                "status": "active",
+                "providerStatus": "active",
+                "accessUntil": "2026-12-09T19:00:00Z",
+                "verifiedAt": "2026-11-09T19:00:00Z",
+                "capacity": 3,
+                "willRenew": true,
+                "renewsAt": "2026-12-09T19:00:00Z",
+                "capacityAtRenewal": 3,
+                "trialEndsAt": null,
+                "manage": "app_store",
+                "offeringId": "hosted_monthly",
+                "interval": "month",
+                "offeringIdAtRenewal": "hosted_yearly",
+                "intervalAtRenewal": "year",
+                "planId": "hosted"
+              }
+            ],
+            "capacity": 3,
+            "accessUntil": "2026-12-09T19:00:00Z",
+            "trialEligible": false,
+            "capacityAtRenewal": 3,
+            "nextActions": [
+              "change_capacity",
+              "manage"
+            ],
+            "offeringId": "hosted_monthly",
+            "interval": "month",
+            "offeringIdAtRenewal": "hosted_yearly",
+            "intervalAtRenewal": "year",
+            "provider": "apple",
+            "renewsAt": "2026-12-09T19:00:00Z",
+            "willRenew": true,
+            "manage": "app_store",
+            "provisional": false,
+            "environment": "sandbox",
+            "entitlements": {
+              "access": {
+                "active": true,
+                "status": "active",
+                "planId": "hosted",
+                "offeringId": "hosted_monthly",
+                "interval": "month",
+                "capacity": 3,
+                "capacityAtRenewal": 3,
+                "accessUntil": "2026-12-09T19:00:00Z",
+                "renewsAt": "2026-12-09T19:00:00Z",
+                "willRenew": true,
+                "provider": "apple",
+                "manage": "app_store"
+              }
+            },
+            "purchases": []
+          },
+          {
+            "plan": "none",
+            "status": "inactive",
+            "grants": {
+              "access": false
+            },
+            "endsAt": null,
+            "subscriptions": [],
+            "capacity": 0,
+            "accessUntil": null,
+            "trialEligible": false,
+            "capacityAtRenewal": null,
+            "nextActions": [
+              "purchase"
+            ],
+            "offeringId": null,
+            "interval": null,
+            "offeringIdAtRenewal": null,
+            "intervalAtRenewal": null,
+            "provider": null,
+            "renewsAt": null,
+            "willRenew": false,
+            "manage": null,
+            "provisional": false,
+            "environment": "production",
+            "entitlements": {
+              "access": {
+                "active": false,
+                "status": "inactive",
+                "planId": null,
+                "offeringId": null,
+                "interval": null,
+                "capacity": null,
+                "capacityAtRenewal": null,
+                "accessUntil": null,
+                "renewsAt": null,
+                "willRenew": false,
+                "provider": null,
+                "manage": null
+              }
+            },
+            "purchases": []
+          },
+          {
+            "plan": "solo",
+            "status": "active",
+            "grants": {
+              "self_hosted": true,
+              "access": false
+            },
+            "endsAt": null,
+            "subscriptions": [
+              {
+                "id": "sub_example",
+                "provider": "stripe",
+                "status": "active",
+                "providerStatus": "active",
+                "accessUntil": "2026-12-09T19:00:00Z",
+                "verifiedAt": "2026-11-09T19:00:00Z",
+                "capacity": 1,
+                "willRenew": true,
+                "renewsAt": "2026-12-09T19:00:00Z",
+                "capacityAtRenewal": 1,
+                "trialEndsAt": null,
+                "manage": "stripe_portal",
+                "offeringId": "solo_yearly",
+                "interval": "year",
+                "offeringIdAtRenewal": null,
+                "intervalAtRenewal": null,
+                "planId": "solo"
+              }
+            ],
+            "capacity": 1,
+            "accessUntil": "2026-12-09T19:00:00Z",
+            "trialEligible": false,
+            "capacityAtRenewal": 1,
+            "nextActions": [
+              "change_plan",
+              "manage"
+            ],
+            "offeringId": "solo_yearly",
+            "interval": "year",
+            "offeringIdAtRenewal": null,
+            "intervalAtRenewal": null,
+            "provider": "stripe",
+            "renewsAt": "2026-12-09T19:00:00Z",
+            "willRenew": true,
+            "manage": "stripe_portal",
+            "provisional": false,
+            "environment": "production",
+            "entitlements": {
+              "self_hosted": {
+                "active": true,
+                "status": "active",
+                "planId": "solo",
+                "offeringId": "solo_yearly",
+                "interval": "year",
+                "capacity": null,
+                "capacityAtRenewal": null,
+                "accessUntil": "2026-12-09T19:00:00Z",
+                "renewsAt": "2026-12-09T19:00:00Z",
+                "willRenew": true,
+                "provider": "stripe",
+                "manage": "stripe_portal"
+              },
+              "access": {
+                "active": false,
+                "status": "inactive",
+                "planId": null,
+                "offeringId": null,
+                "interval": null,
+                "capacity": null,
+                "capacityAtRenewal": null,
+                "accessUntil": null,
+                "renewsAt": null,
+                "willRenew": false,
+                "provider": null,
+                "manage": null
+              }
+            },
+            "purchases": []
+          },
+          {
+            "plan": "none",
+            "status": "inactive",
+            "grants": {
+              "lifetime": true
+            },
+            "endsAt": null,
+            "subscriptions": [],
+            "capacity": 0,
+            "accessUntil": null,
+            "trialEligible": false,
+            "capacityAtRenewal": null,
+            "nextActions": [
+              "purchase"
+            ],
+            "offeringId": null,
+            "interval": null,
+            "offeringIdAtRenewal": null,
+            "intervalAtRenewal": null,
+            "provider": null,
+            "renewsAt": null,
+            "willRenew": false,
+            "manage": null,
+            "provisional": false,
+            "environment": "production",
+            "entitlements": {
+              "lifetime": {
+                "active": true,
+                "status": "active",
+                "planId": "lifetime",
+                "offeringId": "lifetime_once",
+                "interval": "once",
+                "capacity": null,
+                "capacityAtRenewal": null,
+                "accessUntil": null,
+                "renewsAt": null,
+                "willRenew": false,
+                "provider": "stripe",
+                "manage": null
+              }
+            },
+            "purchases": [
+              {
+                "id": "9604d0ad-3ff6-48c2-ace4-a63cf1f1e823",
+                "provider": "stripe",
+                "planId": "lifetime",
+                "offeringId": "lifetime_once",
+                "status": "active",
+                "verifiedAt": "2026-12-05T22:00:00Z"
+              }
+            ]
+          },
+          {
+            "plan": "none",
+            "status": "inactive",
+            "grants": {
+              "lifetime": false
+            },
+            "endsAt": null,
+            "subscriptions": [],
+            "capacity": 0,
+            "accessUntil": null,
+            "trialEligible": false,
+            "capacityAtRenewal": null,
+            "nextActions": [
+              "purchase"
+            ],
+            "offeringId": null,
+            "interval": null,
+            "offeringIdAtRenewal": null,
+            "intervalAtRenewal": null,
+            "provider": null,
+            "renewsAt": null,
+            "willRenew": false,
+            "manage": null,
+            "provisional": false,
+            "environment": "production",
+            "entitlements": {
+              "lifetime": {
+                "active": false,
+                "status": "inactive",
+                "planId": null,
+                "offeringId": null,
+                "interval": null,
+                "capacity": null,
+                "capacityAtRenewal": null,
+                "accessUntil": null,
+                "renewsAt": null,
+                "willRenew": false,
+                "provider": null,
+                "manage": null
+              }
+            },
+            "purchases": [
+              {
+                "id": "9604d0ad-3ff6-48c2-ace4-a63cf1f1e823",
+                "provider": "stripe",
+                "planId": "lifetime",
+                "offeringId": "lifetime_once",
+                "status": "inactive",
+                "verifiedAt": "2026-12-05T22:00:00Z"
+              }
+            ]
+          }
+        ],
+        "description": "Named entitlements and grants include verified one-time purchases and subscriptions. The summary fields, including status, plan, interval, and nextActions, describe the subscription group."
+      },
+      "CheckoutRequest": {
+        "type": "object",
+        "properties": {
+          "offeringId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Offering ID from this app\u2019s catalog."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Required for per-seat plans. Omit for a flat plan or send 1. A once offering accepts 1 or an omitted quantity."
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254,
+            "description": "Optional bare email address, trimmed before use; no display name. Pass the user's verified email; Stripe Checkout shows it prefilled and locked; Forvalte does not verify it, so the calling server must."
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "stripe",
+              "paypal"
+            ],
+            "description": "Optional hosted checkout provider: stripe (default when Stripe is configured) or paypal."
+          }
+        },
+        "required": [
+          "offeringId"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "offeringId": "hosted_monthly",
+            "quantity": 2
+          },
+          {
+            "offeringId": "hosted_monthly",
+            "quantity": 2,
+            "provider": "paypal"
+          },
+          {
+            "offeringId": "hosted_monthly",
+            "quantity": 2,
+            "email": "owner@example.test"
+          },
+          {
+            "offeringId": "solo_yearly"
+          },
+          {
+            "offeringId": "lifetime_once"
+          }
+        ]
+      },
+      "Link": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "stripe",
+              "paypal"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "provider",
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "PortalRequest": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "examples": [
+          {}
+        ]
+      },
+      "SeatsRequest": {
+        "type": "object",
+        "properties": {
+          "subscriptionId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "subscriptionId",
+          "quantity"
+        ],
+        "additionalProperties": false
+      },
+      "PlanChangeRequest": {
+        "type": "object",
+        "properties": {
+          "subscriptionId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque ID from subscriptions[].id."
+          },
+          "offeringId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Target offering ID from this app's catalog."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Target seat total, within the plan and Stripe price limits. For a per-seat target, omission retains the quantity of a per-seat source and is invalid for a flat source. For a flat target, omit or send 1."
+          }
+        },
+        "required": [
+          "subscriptionId",
+          "offeringId"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "subscriptionId": "stripe_subscription_example",
+            "offeringId": "hosted_yearly"
+          },
+          {
+            "subscriptionId": "stripe_subscription_example",
+            "offeringId": "solo_yearly"
+          },
+          {
+            "subscriptionId": "stripe_subscription_example",
+            "offeringId": "team_monthly",
+            "quantity": 4
+          }
+        ]
+      },
+      "PurchaseContextRequest": {
+        "type": "object",
+        "properties": {
+          "offeringId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Offering ID from this app\u2019s catalog."
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "apple",
+              "google",
+              "microsoft"
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "default": 1,
+            "description": "Defaults to 1 and must match a configured product capacity. Omit for a flat plan or send 1."
+          }
+        },
+        "required": [
+          "offeringId",
+          "provider"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "offeringId": "hosted_monthly",
+            "provider": "apple",
+            "quantity": 2
+          },
+          {
+            "offeringId": "solo_yearly",
+            "provider": "apple"
+          },
+          {
+            "offeringId": "hosted_monthly",
+            "provider": "google",
+            "quantity": 3
+          }
+        ]
+      },
+      "AppleContext": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid"
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "apple"
+            ]
+          },
+          "productId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "appAccountToken": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "productId",
+          "appAccountToken",
+          "capacity"
+        ],
+        "additionalProperties": false
+      },
+      "AppleEvidence": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "apple"
+            ]
+          },
+          "signedTransaction": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "provider",
+          "signedTransaction"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "provider": "apple",
+            "signedTransaction": "synthetic.contract.example"
+          }
+        ]
+      },
+      "PurchaseRequest": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ApplePurchaseRequest"
+          },
+          {
+            "$ref": "#/components/schemas/GooglePurchaseRequest"
+          }
+        ]
+      },
+      "RestoreRequest": {
+        "type": "object",
+        "properties": {
+          "evidence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AppleEvidence"
+              },
+              {
+                "$ref": "#/components/schemas/GoogleEvidence"
+              }
+            ]
+          }
+        },
+        "required": [
+          "evidence"
+        ],
+        "additionalProperties": false
+      },
+      "PurchaseResult": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "verified"
+            ]
+          },
+          "entitlement": {
+            "$ref": "#/components/schemas/Entitlement"
+          }
+        },
+        "required": [
+          "state",
+          "entitlement"
+        ],
+        "additionalProperties": false
+      },
+      "Offering": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "plan": {
+            "type": "string",
+            "minLength": 1
+          },
+          "grants": {
+            "type": "object",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "interval": {
+            "type": "string",
+            "enum": [
+              "month",
+              "year",
+              "once"
+            ]
+          },
+          "providers": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/StripeMapping"
+                },
+                {
+                  "$ref": "#/components/schemas/AppleMapping"
+                },
+                {
+                  "$ref": "#/components/schemas/GoogleMapping"
+                }
+              ]
+            }
+          },
+          "trialDays": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Stripe Checkout trial length; 0 for none. Apple and Google introductory offers are configured in and shown by the store."
+          },
+          "planId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "ID of the plan that contains this offering. Also returned as plan."
+          },
+          "entitlements": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "capacity": {
+            "$ref": "#/components/schemas/CapacityRange"
+          },
+          "unitPrice": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Catalog price for one unit for one billing period, in minor units. Present for offerings loaded from a catalog file."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[a-z]{3}$",
+            "description": "Currency of unitPrice. Present for offerings loaded from a catalog file."
+          }
+        },
+        "required": [
+          "id",
+          "active",
+          "plan",
+          "grants",
+          "interval",
+          "providers",
+          "trialDays",
+          "planId",
+          "entitlements"
+        ],
+        "additionalProperties": false
+      },
+      "Offerings": {
+        "type": "object",
+        "properties": {
+          "offerings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Offering"
+            }
+          }
+        },
+        "required": [
+          "offerings"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "offerings": [
+              {
+                "id": "hosted_monthly",
+                "active": true,
+                "plan": "hosted",
+                "planId": "hosted",
+                "entitlements": [
+                  "access"
+                ],
+                "grants": {
+                  "access": true
+                },
+                "interval": "month",
+                "capacity": {
+                  "min": 1,
+                  "max": null
+                },
+                "trialDays": 7,
+                "providers": [
+                  {
+                    "provider": "stripe",
+                    "priceId": "price_Monthly",
+                    "quantityMode": "per_seat",
+                    "currency": "usd",
+                    "pricingMode": "volume_total",
+                    "maximumQuantity": 10,
+                    "amounts": [
+                      {
+                        "capacity": 1,
+                        "amount": 799
+                      }
+                    ]
+                  },
+                  {
+                    "provider": "google",
+                    "productId": "hosted",
+                    "basePlanId": "monthly",
+                    "quantityMode": "fixed_capacity",
+                    "capacity": 1,
+                    "trialOfferId": "free-trial"
+                  },
+                  {
+                    "provider": "google",
+                    "productId": "hosted-seats-2",
+                    "basePlanId": "monthly",
+                    "quantityMode": "fixed_capacity",
+                    "capacity": 2
+                  }
+                ]
+              },
+              {
+                "id": "solo_yearly",
+                "active": true,
+                "plan": "solo",
+                "planId": "solo",
+                "entitlements": [
+                  "self_hosted"
+                ],
+                "grants": {
+                  "self_hosted": true
+                },
+                "interval": "year",
+                "trialDays": 0,
+                "providers": [
+                  {
+                    "provider": "stripe",
+                    "priceId": "price_SoloAnnual",
+                    "quantityMode": "fixed",
+                    "currency": "usd"
+                  },
+                  {
+                    "provider": "apple",
+                    "productId": "example.solo.annual",
+                    "quantityMode": "fixed"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "offerings": [
+              {
+                "id": "team_monthly",
+                "active": true,
+                "plan": "team",
+                "planId": "team",
+                "entitlements": [
+                  "access"
+                ],
+                "grants": {
+                  "access": true
+                },
+                "interval": "month",
+                "unitPrice": 799,
+                "currency": "usd",
+                "capacity": {
+                  "min": 1,
+                  "max": null
+                },
+                "trialDays": 7,
+                "providers": [
+                  {
+                    "provider": "stripe",
+                    "priceId": "price_TeamMonthly",
+                    "quantityMode": "per_seat",
+                    "currency": "usd",
+                    "pricingMode": "per_unit",
+                    "unitAmount": 799,
+                    "amounts": [
+                      {"capacity": 1, "amount": 799},
+                      {"capacity": 2, "amount": 1598},
+                      {"capacity": 3, "amount": 2397},
+                      {"capacity": 4, "amount": 3196},
+                      {"capacity": 5, "amount": 3995},
+                      {"capacity": 6, "amount": 4794},
+                      {"capacity": 7, "amount": 5593},
+                      {"capacity": 8, "amount": 6392},
+                      {"capacity": 9, "amount": 7191},
+                      {"capacity": 10, "amount": 7990},
+                      {"capacity": 11, "amount": 8789},
+                      {"capacity": 12, "amount": 9588},
+                      {"capacity": 13, "amount": 10387},
+                      {"capacity": 14, "amount": 11186},
+                      {"capacity": 15, "amount": 11985},
+                      {"capacity": 16, "amount": 12784},
+                      {"capacity": 17, "amount": 13583},
+                      {"capacity": 18, "amount": 14382},
+                      {"capacity": 19, "amount": 15181},
+                      {"capacity": 20, "amount": 15980},
+                      {"capacity": 21, "amount": 16779},
+                      {"capacity": 22, "amount": 17578},
+                      {"capacity": 23, "amount": 18377},
+                      {"capacity": 24, "amount": 19176},
+                      {"capacity": 25, "amount": 19975}
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "offerings": [
+              {
+                "id": "lifetime_once",
+                "active": true,
+                "plan": "lifetime",
+                "planId": "lifetime",
+                "grants": {
+                  "lifetime": true
+                },
+                "entitlements": [
+                  "lifetime"
+                ],
+                "interval": "once",
+                "trialDays": 0,
+                "unitPrice": 900,
+                "currency": "usd",
+                "providers": [
+                  {
+                    "provider": "stripe",
+                    "priceId": "price_exampleOnce",
+                    "currency": "usd",
+                    "quantityMode": "fixed",
+                    "pricingMode": "per_unit",
+                    "unitAmount": 900
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "PurchaseContext": {
+        "oneOf": [
+          { "$ref": "#/components/schemas/AppleContext" },
+          { "$ref": "#/components/schemas/GoogleContext" },
+          { "$ref": "#/components/schemas/MicrosoftContext" }
+        ]
+      },
+      "MicrosoftContext": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "purchaseContextId for the transaction request."
+          },
+          "provider": {
+            "const": "microsoft"
+          },
+          "productId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Partner Center Store ID to purchase."
+          },
+          "appAccountToken": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Pass as the publisherUserId when requesting the Store IDs."
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Present for per-seat plans."
+          },
+          "collectionsServiceTicket": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Short-lived Azure AD token for GetCustomerCollectionsIdAsync. Never log or store it."
+          },
+          "purchaseServiceTicket": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Present for subscriptions: short-lived token for GetCustomerPurchaseIdAsync. Never log or store it."
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "productId",
+          "appAccountToken",
+          "collectionsServiceTicket"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "id": "7f023d95-f79c-4384-91a4-7559fd81f3d9",
+            "provider": "microsoft",
+            "productId": "9NBLGGH4R315",
+            "appAccountToken": "7f023d95-f79c-4384-91a4-7559fd81f3d9",
+            "capacity": 3,
+            "collectionsServiceTicket": "synthetic-contract-fixture",
+            "purchaseServiceTicket": "synthetic-contract-fixture"
+          }
+        ]
+      },
+      "MicrosoftTransactionRequest": {
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Store ID of the purchased product."
+          },
+          "collectionsId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Microsoft Store ID key from GetCustomerCollectionsIdAsync."
+          },
+          "purchaseId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Microsoft Store ID key from GetCustomerPurchaseIdAsync; needed for subscriptions."
+          },
+          "purchaseContextId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional; must be this customer's purchase context."
+          },
+          "trackingId": {
+            "type": "string",
+            "description": "Optional client correlation ID."
+          }
+        },
+        "required": [
+          "storeId",
+          "collectionsId"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "storeId": "9NBLGGH4R315",
+            "collectionsId": "synthetic.contract.example",
+            "purchaseId": "synthetic.contract.example",
+            "purchaseContextId": "7f023d95-f79c-4384-91a4-7559fd81f3d9"
+          }
+        ]
+      },
+      "MicrosoftLicenseExchangeRequest": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "const": "microsoft"
+          },
+          "storeId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "collectionsId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "purchaseId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "description": "Optional buyer label, at most 200 characters after trimming."
+          }
+        },
+        "required": [
+          "provider",
+          "storeId",
+          "collectionsId"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "provider": "microsoft",
+            "storeId": "9NBLGGH4R315",
+            "collectionsId": "synthetic.contract.example",
+            "label": "Buyer"
+          }
+        ]
+      },
+      "GoogleContext": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "provider": { "const": "google" },
+          "productId": { "type": "string", "minLength": 1 },
+          "basePlanId": { "type": "string", "minLength": 1, "description": "Present for subscriptions." },
+          "offerId": { "type": "string", "minLength": 1, "description": "Trial offer for an eligible customer starting a subscription." },
+          "appAccountToken": { "type": "string", "format": "uuid" },
+          "capacity": { "type": "integer", "minimum": 1, "description": "Present for per-seat plans." },
+          "replacement": {
+            "type": "object",
+            "properties": {
+              "oldPurchaseToken": { "type": "string", "minLength": 1 },
+              "replacementMode": { "enum": ["CHARGE_PRORATED_PRICE", "DEFERRED"] }
+            },
+            "required": ["oldPurchaseToken", "replacementMode"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["id", "provider", "productId", "appAccountToken"],
+        "additionalProperties": false,
+        "dependentRequired": {
+          "offerId": ["basePlanId"],
+          "capacity": ["basePlanId"],
+          "replacement": ["basePlanId"]
+        },
+        "not": { "required": ["offerId", "replacement"] },
+        "examples": [
+          {
+            "id": "7f023d95-f79c-4384-91a4-7559fd81f3d9",
+            "provider": "google",
+            "productId": "hosted-three",
+            "basePlanId": "monthly",
+            "appAccountToken": "7f023d95-f79c-4384-91a4-7559fd81f3d9",
+            "capacity": 3,
+            "replacement": {
+              "oldPurchaseToken": "synthetic-contract-fixture",
+              "replacementMode": "CHARGE_PRORATED_PRICE"
+            }
+          },
+          {
+            "id": "7f023d95-f79c-4384-91a4-7559fd81f3d9",
+            "provider": "google",
+            "productId": "lifetime",
+            "appAccountToken": "7f023d95-f79c-4384-91a4-7559fd81f3d9"
+          }
+        ]
+      },
+      "AppleNotification": {
+        "type": "object",
+        "properties": {
+          "signedPayload": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "signedPayload"
+        ],
+        "additionalProperties": false
+      },
+      "CustomerRelease": {
+        "type": "object",
+        "properties": {
+          "released": {
+            "type": "boolean",
+            "description": "False when no customer existed."
+          },
+          "stillBilledByStore": {
+            "type": "array",
+            "description": "Store subscriptions, read before release, that still grant access and that Forvalte cannot cancel. The app must tell the user to cancel them in the store.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "apple",
+                    "google"
+                  ]
+                },
+                "accessUntil": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "willRenew": {
+                  "type": "boolean"
+                },
+                "manage": {
+                  "type": "string",
+                  "enum": [
+                    "app_store",
+                    "google_play"
+                  ]
+                }
+              },
+              "required": [
+                "provider",
+                "accessUntil",
+                "willRenew",
+                "manage"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "purchasesRetained": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of one-time purchase records kept for this login, including inactive purchases. Same-key retries replay the original count."
+          }
+        },
+        "required": [
+          "released",
+          "stillBilledByStore",
+          "purchasesRetained"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "released": true,
+            "stillBilledByStore": [
+              {
+                "provider": "apple",
+                "accessUntil": "2026-12-09T19:00:00Z",
+                "willRenew": true,
+                "manage": "app_store"
+              }
+            ],
+            "purchasesRetained": 1
+          },
+          {
+            "released": false,
+            "stillBilledByStore": [],
+            "purchasesRetained": 0
+          }
+        ]
+      },
+      "PlanSessionRequest": {
+        "type": "object",
+        "properties": {
+          "platform": {
+            "type": "string",
+            "enum": [
+              "stripe",
+              "apple",
+              "google",
+              "paypal"
+            ],
+            "description": "stripe for web, Windows and Linux; apple for iPhone and Mac App Store builds; google for Android; paypal for PayPal checkout. apple and google require their provider to be configured."
+          },
+          "returnUrl": {
+            "type": "string",
+            "format": "uri",
+            "maxLength": 2048,
+            "description": "Where the page returns, with plan=done|cancelled|chosen appended. Must start with a configured planReturnUrls prefix."
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254,
+            "description": "Optional bare email address, trimmed before use; no display name. Pass the user's verified email; Stripe Checkout shows it prefilled and locked; Forvalte does not verify it, so the calling server must."
+          },
+          "planId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional plan from this app's catalog. Omit to display the first plan. A change to planId requires a new idempotency key."
+          }
+        },
+        "required": [
+          "platform",
+          "returnUrl"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "platform": "apple",
+            "returnUrl": "https://auth.emlir.dev/emlir/plan/continue?state=opaque"
+          },
+          {
+            "platform": "apple",
+            "returnUrl": "https://auth.emlir.dev/emlir/plan/continue?state=opaque",
+            "email": "owner@example.test"
+          },
+          {
+            "platform": "stripe",
+            "returnUrl": "https://auth.example.test/plan/continue",
+            "planId": "solo"
+          }
+        ]
+      },
+      "PlanSession": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "<publicBaseUrl>/plans/<token>; a capability, do not log it"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "PlanChoice": {
+        "type": "object",
+        "properties": {
+          "offeringId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Offering ID from this app\u2019s catalog."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Seats (the product's fixed capacity)"
+          },
+          "productId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The Apple product for this capacity and period, from the deployment's Apple product mappings"
+          },
+          "chosenAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "offeringId",
+          "quantity",
+          "productId",
+          "chosenAt"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "offeringId": "hosted_yearly",
+            "quantity": 2,
+            "productId": "com.ingreio.emlir.seats2.yearly",
+            "chosenAt": "2026-11-13T12:00:00Z"
+          }
+        ]
+      },
+      "PlanForm": {
+        "type": "object",
+        "properties": {
+          "csrf": {
+            "type": "string"
+          },
+          "offeringId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Offering ID from this app\u2019s catalog."
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "csrf",
+          "offeringId",
+          "quantity"
+        ]
+      },
+      "GoogleEvidence": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "google"
+            ]
+          },
+          "purchaseToken": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          }
+        },
+        "required": [
+          "provider",
+          "purchaseToken"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "provider": "google",
+            "purchaseToken": "synthetic-contract-fixture"
+          }
+        ]
+      },
+      "ApplePurchaseRequest": {
+        "type": "object",
+        "properties": {
+          "purchaseContextId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/AppleEvidence"
+          }
+        },
+        "required": [
+          "purchaseContextId",
+          "evidence"
+        ],
+        "additionalProperties": false
+      },
+      "GooglePurchaseRequest": {
+        "type": "object",
+        "properties": {
+          "purchaseContextId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/GoogleEvidence"
+          }
+        },
+        "required": [
+          "evidence"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "evidence": {
+              "provider": "google",
+              "purchaseToken": "synthetic-contract-fixture"
+            }
+          },
+          {
+            "purchaseContextId": "7f023d95-f79c-4384-91a4-7559fd81f3d9",
+            "evidence": {
+              "provider": "google",
+              "purchaseToken": "synthetic-contract-fixture"
+            }
+          }
+        ]
+      },
+      "GoogleMapping": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "google"
+            ]
+          },
+          "productId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "basePlanId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "trialOfferId": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Optional Play free-trial offer ID for this product and base plan. Request the matching offer using Play Billing's offer token."
+          },
+          "quantityMode": {
+            "type": "string",
+            "enum": [
+              "fixed_capacity",
+              "fixed"
+            ]
+          },
+          "capacity": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "provider",
+          "productId",
+          "basePlanId",
+          "quantityMode"
+        ],
+        "additionalProperties": false,
+        "if": {
+          "properties": {
+            "quantityMode": {
+              "const": "fixed_capacity"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "capacity"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "capacity"
+            ]
+          }
+        }
+      },
+      "GooglePush": {
+        "type": "object",
+        "properties": {
+          "subscription": {
+            "type": "string"
+          },
+          "message": {
+            "type": "object",
+            "properties": {
+              "messageId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "data": {
+                "type": "string",
+                "contentEncoding": "base64"
+              },
+              "publishTime": {
+                "type": "string"
+              },
+              "attributes": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "orderingKey": {
+                "type": "string"
+              },
+              "message_id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "publish_time": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "data"
+            ],
+            "additionalProperties": false,
+            "anyOf": [
+              {
+                "required": [
+                  "messageId"
+                ]
+              },
+              {
+                "required": [
+                  "message_id"
+                ]
+              }
+            ]
+          },
+          "deliveryAttempt": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "subscription",
+          "message"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "subscription": "projects/fixture/subscriptions/billing",
+            "deliveryAttempt": 2,
+            "message": {
+              "messageId": "fixture-message",
+              "message_id": "fixture-message",
+              "publishTime": "2026-12-01T12:00:00Z",
+              "publish_time": "2026-12-01T12:00:00Z",
+              "attributes": {
+                "key": "value"
+              },
+              "orderingKey": "fixture",
+              "data": "e30="
+            }
+          }
+        ]
+      },
+      "CapacityRange": {
+        "type": "object",
+        "description": "Configured capacity range of a per-seat plan. Omitted for a flat plan.",
+        "properties": {
+          "min": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "max": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Null when the plan is unbounded. A provider may enforce a lower maximum."
+          }
+        },
+        "required": [
+          "min",
+          "max"
+        ],
+        "additionalProperties": false
+      },
+      "EntitlementAccess": {
+        "type": "object",
+        "description": "Access from the selected source. Without access, active and willRenew are false, status is inactive, and all other fields are null. One-time access takes precedence over subscription access for the same name and has no expiry, renewal, capacity, or manage action.",
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "trialing",
+              "active",
+              "ending",
+              "grace",
+              "inactive"
+            ]
+          },
+          "planId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "offeringId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1
+          },
+          "interval": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "month",
+              "year",
+              "once",
+              null
+            ]
+          },
+          "capacity": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "description": "Capacity of the selected source. Null for flat plans or without access."
+          },
+          "capacityAtRenewal": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "Capacity at renewal of the selected source. Null for flat plans or when the source will not renew."
+          },
+          "accessUntil": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "renewsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "willRenew": {
+            "type": "boolean"
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "stripe",
+              "apple",
+              "google",
+              "paypal",
+              null
+            ]
+          },
+          "manage": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "stripe_portal",
+              "app_store",
+              "google_play",
+              "paypal",
+              null
+            ]
+          }
+        },
+        "required": [
+          "active",
+          "status",
+          "planId",
+          "offeringId",
+          "interval",
+          "capacity",
+          "capacityAtRenewal",
+          "accessUntil",
+          "renewsAt",
+          "willRenew",
+          "provider",
+          "manage"
+        ],
+        "additionalProperties": false
+      },
+      "OneTimePurchase": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Opaque Forvalte purchase ID."
+          },
+          "provider": {
+            "type": "string",
+            "enum": [
+              "stripe",
+              "apple",
+              "google",
+              "microsoft",
+              "paypal"
+            ]
+          },
+          "planId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "offeringId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "description": "A verified paid purchase becomes inactive after a full refund or a lost dispute."
+          },
+          "verifiedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "planId",
+          "offeringId",
+          "status",
+          "verifiedAt"
+        ],
+        "additionalProperties": false,
+        "examples": [
+          {
+            "id": "9604d0ad-3ff6-48c2-ace4-a63cf1f1e823",
+            "provider": "stripe",
+            "planId": "lifetime",
+            "offeringId": "lifetime_once",
+            "status": "inactive",
+            "verifiedAt": "2026-12-05T22:00:00Z"
+          }
+        ]
+      },
+      "IssueLicenseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "planId": {
+            "type": "string",
+            "description": "Defaults to the customer's single active plan if empty or omitted."
+          },
+          "label": {
+            "type": "string",
+            "description": "Optional buyer label, at most 200 characters after trimming."
+          }
+        }
+      },
+      "RefreshLicenseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "licenseKey"
+        ],
+        "properties": {
+          "licenseKey": {
+            "type": "string",
+            "pattern": "^lk_[A-Za-z0-9_-]{43}$"
+          }
+        }
+      },
+      "RecoverLicenseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254
+          }
+        }
+      },
+      "RecoverLicenseResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "sent"
+        ],
+        "properties": {
+          "sent": {
+            "type": "boolean",
+            "const": true
+          }
+        }
+      },
+      "ExchangeLicenseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "evidence"
+        ],
+        "properties": {
+          "evidence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AppleEvidence"
+              },
+              {
+                "$ref": "#/components/schemas/GoogleEvidence"
+              }
+            ]
+          },
+          "label": {
+            "type": "string",
+            "description": "Optional buyer label, at most 200 characters after trimming."
+          }
+        }
+      },
+      "IssueDirectLicenseRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "planId"
+        ],
+        "properties": {
+          "planId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "customerId": {
+            "type": "string",
+            "description": "App identity subject. Omit or pass an empty string for a synthetic subject."
+          },
+          "expiresAt": {
+            "description": "Future RFC3339 timestamp, stored in Unix seconds. An empty string sets perpetual validity.",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "const": ""
+              }
+            ]
+          },
+          "capacity": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Seat count within the plan's configured range. Omit for flat plans."
+          },
+          "label": {
+            "type": "string",
+            "description": "Buyer label, at most 200 characters after trimming."
+          }
+        },
+        "examples": [
+          {
+            "planId": "hosted",
+            "expiresAt": "2030-01-01T00:00:00Z",
+            "capacity": 5
+          },
+          {
+            "planId": "lifetime"
+          }
+        ]
+      },
+      "LicenseChanges": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "expiresAt": {
+            "description": "Future RFC3339 timestamp, stored in Unix seconds. An empty string sets perpetual validity.",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "const": ""
+              }
+            ]
+          },
+          "capacity": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Seat count within the plan's configured range. Omit for flat plans."
+          },
+          "label": {
+            "type": "string",
+            "description": "Buyer label, at most 200 characters after trimming."
+          }
+        },
+        "examples": [
+          {
+            "expiresAt": "",
+            "label": ""
+          }
+        ]
+      },
+      "RevokedLicense": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "revoked"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "revoked": {
+            "const": true
+          }
+        }
+      },
+      "IssuedLicense": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "license",
+          "licenseKey",
+          "keyId"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "license": {
+            "type": "string",
+            "description": "Ed25519 JWS compact license",
+            "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+          },
+          "keyId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "End of license validity. Omitted for perpetual licenses."
+          },
+          "licenseKey": {
+            "type": "string",
+            "pattern": "^lk_[A-Za-z0-9_-]{43}$"
+          }
+        }
+      },
+      "RefreshedLicense": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "license",
+          "keyId"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "license": {
+            "type": "string",
+            "description": "Ed25519 JWS compact license",
+            "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$"
+          },
+          "keyId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "End of license validity. Omitted for perpetual licenses."
+          }
+        }
+      },
+      "LicensePublicKeys": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "keys"
+        ],
+        "properties": {
+          "keys": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "keyId",
+                "publicKey"
+              ],
+              "properties": {
+                "keyId": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "publicKey": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{43}$",
+                  "description": "Unpadded base64url of the raw 32-byte Ed25519 public key."
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

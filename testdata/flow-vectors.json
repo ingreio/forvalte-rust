@@ -1,0 +1,599 @@
+{
+  "version": 1,
+  "description": "Conformance vectors for Forvalte SDK purchase, finish, retry, Play offer fallback, replacement passthrough, and restore drain rules. microsoft_buy_cases cover Microsoft Store purchases, submitted to /v1/customers/{customerId}/microsoft/transactions; SDKs without a Windows store may ignore them.",
+  "buy_cases": [
+    {
+      "name": "apple_verified_finishes",
+      "offeringId": "hosted_monthly",
+      "seats": 2,
+      "context": {
+        "provider": "apple",
+        "id": "11111111-1111-4111-8111-111111111111",
+        "productId": "com.ingreio.app.seats2.monthly",
+        "appAccountToken": "22222222-2222-4222-8222-222222222222",
+        "capacity": 2
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "apple-tx-1",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.apple.tx1" }
+        }
+      ],
+      "serverSubmit": { "status": 200 },
+      "expect": {
+        "outcome": "verified",
+        "finishCalled": true,
+        "finishedToken": "apple-tx-1",
+        "storePurchaseCalls": 1,
+        "submitCalls": 1,
+        "purchaseContextIdSent": true
+      }
+    },
+    {
+      "name": "google_verified_finishes",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "google",
+        "id": "33333333-3333-4333-8333-333333333333",
+        "productId": "hosted",
+        "basePlanId": "monthly",
+        "offerId": "free-trial",
+        "appAccountToken": "44444444-4444-4444-8444-444444444444",
+        "capacity": 1
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "play-tok-1",
+          "evidence": { "provider": "google", "purchaseToken": "play-tok-1" }
+        }
+      ],
+      "serverSubmit": { "status": 200 },
+      "expect": {
+        "outcome": "verified",
+        "finishCalled": true,
+        "finishedToken": "play-tok-1",
+        "storePurchaseCalls": 1,
+        "submitCalls": 1,
+        "purchaseContextIdSent": false
+      }
+    },
+    {
+      "name": "permanent_refusal_owned_by_another_finishes",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "apple",
+        "id": "11111111-1111-4111-8111-111111111112",
+        "productId": "com.ingreio.app.seats1.monthly",
+        "appAccountToken": "22222222-2222-4222-8222-222222222222",
+        "capacity": 1
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "apple-tx-owned",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.apple.owned" }
+        }
+      ],
+      "serverSubmit": {
+        "status": 409,
+        "code": "purchase_owned_by_another_customer"
+      },
+      "expect": {
+        "outcome": "refused",
+        "finishCalled": true,
+        "finishedToken": "apple-tx-owned",
+        "storePurchaseCalls": 1,
+        "submitCalls": 1,
+        "code": "purchase_owned_by_another_customer"
+      }
+    },
+    {
+      "name": "permanent_refusal_unbound_finishes",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "apple",
+        "id": "11111111-1111-4111-8111-111111111113",
+        "productId": "com.ingreio.app.seats1.monthly",
+        "appAccountToken": "22222222-2222-4222-8222-222222222222",
+        "capacity": 1
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "apple-tx-unbound",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.apple.unbound" }
+        }
+      ],
+      "serverSubmit": {
+        "status": 409,
+        "code": "purchase_unbound"
+      },
+      "expect": {
+        "outcome": "refused",
+        "finishCalled": true,
+        "finishedToken": "apple-tx-unbound",
+        "storePurchaseCalls": 1,
+        "submitCalls": 1,
+        "code": "purchase_unbound"
+      }
+    },
+    {
+      "name": "permanent_refusal_not_eligible_finishes",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "apple",
+        "id": "11111111-1111-4111-8111-111111111114",
+        "productId": "com.ingreio.app.seats1.monthly",
+        "appAccountToken": "22222222-2222-4222-8222-222222222222",
+        "capacity": 1
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "apple-tx-ineligible",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.apple.ineligible" }
+        }
+      ],
+      "serverSubmit": {
+        "status": 422,
+        "code": "purchase_not_eligible",
+        "nextAction": "finish"
+      },
+      "expect": {
+        "outcome": "refused",
+        "finishCalled": true,
+        "finishedToken": "apple-tx-ineligible",
+        "storePurchaseCalls": 1,
+        "submitCalls": 1,
+        "code": "purchase_not_eligible"
+      }
+    },
+    {
+      "name": "retryable_503_provider_unavailable_never_finishes",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "apple",
+        "id": "11111111-1111-4111-8111-111111111115",
+        "productId": "com.ingreio.app.seats1.monthly",
+        "appAccountToken": "22222222-2222-4222-8222-222222222222",
+        "capacity": 1
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "apple-tx-503",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.apple.503" }
+        }
+      ],
+      "serverSubmit": {
+        "status": 503,
+        "code": "provider_unavailable",
+        "nextAction": "retry"
+      },
+      "expect": {
+        "outcome": "retryable",
+        "finishCalled": false,
+        "storePurchaseCalls": 1,
+        "submitCalls": 1,
+        "code": "provider_unavailable"
+      }
+    },
+    {
+      "name": "retryable_503_storage_unavailable_never_finishes",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "google",
+        "id": "33333333-3333-4333-8333-333333333334",
+        "productId": "hosted",
+        "basePlanId": "monthly",
+        "appAccountToken": "44444444-4444-4444-8444-444444444444",
+        "capacity": 1
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "play-tok-storage",
+          "evidence": { "provider": "google", "purchaseToken": "play-tok-storage" }
+        }
+      ],
+      "serverSubmit": {
+        "status": 503,
+        "code": "storage_unavailable"
+      },
+      "expect": {
+        "outcome": "retryable",
+        "finishCalled": false,
+        "storePurchaseCalls": 1,
+        "submitCalls": 1,
+        "code": "storage_unavailable"
+      }
+    },
+    {
+      "name": "retryable_network_error_never_finishes",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "apple",
+        "id": "11111111-1111-4111-8111-111111111116",
+        "productId": "com.ingreio.app.seats1.monthly",
+        "appAccountToken": "22222222-2222-4222-8222-222222222222",
+        "capacity": 1
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "apple-tx-net",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.apple.net" }
+        }
+      ],
+      "serverSubmit": {
+        "status": 0,
+        "code": "network_error",
+        "nextAction": "retry"
+      },
+      "expect": {
+        "outcome": "retryable",
+        "finishCalled": false,
+        "storePurchaseCalls": 1,
+        "submitCalls": 1
+      }
+    },
+    {
+      "name": "other_provider_active_does_not_finish",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "apple",
+        "id": "11111111-1111-4111-8111-111111111117",
+        "productId": "com.ingreio.app.seats1.monthly",
+        "appAccountToken": "22222222-2222-4222-8222-222222222222",
+        "capacity": 1
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "apple-tx-other-provider",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.apple.other" }
+        }
+      ],
+      "serverSubmit": {
+        "status": 409,
+        "code": "other_provider_active",
+        "nextAction": "manage"
+      },
+      "expect": {
+        "outcome": "refused",
+        "finishCalled": false,
+        "storePurchaseCalls": 1,
+        "submitCalls": 1,
+        "code": "other_provider_active"
+      }
+    },
+    {
+      "name": "invalid_evidence_does_not_finish",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "apple",
+        "id": "11111111-1111-4111-8111-111111111118",
+        "productId": "com.ingreio.app.seats1.monthly",
+        "appAccountToken": "22222222-2222-4222-8222-222222222222",
+        "capacity": 1
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "apple-tx-bad-ev",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.apple.bad" }
+        }
+      ],
+      "serverSubmit": {
+        "status": 400,
+        "code": "invalid_evidence"
+      },
+      "expect": {
+        "outcome": "refused",
+        "finishCalled": false,
+        "storePurchaseCalls": 1,
+        "submitCalls": 1,
+        "code": "invalid_evidence"
+      }
+    },
+    {
+      "name": "store_cancelled_stops_without_submit",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "apple",
+        "id": "11111111-1111-4111-8111-111111111119",
+        "productId": "com.ingreio.app.seats1.monthly",
+        "appAccountToken": "22222222-2222-4222-8222-222222222222",
+        "capacity": 1
+      },
+      "storeSteps": [
+        { "result": "cancelled" }
+      ],
+      "expect": {
+        "outcome": "cancelled",
+        "finishCalled": false,
+        "storePurchaseCalls": 1,
+        "submitCalls": 0
+      }
+    },
+    {
+      "name": "store_pending_stops_without_submit",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "apple",
+        "id": "11111111-1111-4111-8111-111111111120",
+        "productId": "com.ingreio.app.seats1.monthly",
+        "appAccountToken": "22222222-2222-4222-8222-222222222222",
+        "capacity": 1
+      },
+      "storeSteps": [
+        { "result": "pending" }
+      ],
+      "expect": {
+        "outcome": "pending",
+        "finishCalled": false,
+        "storePurchaseCalls": 1,
+        "submitCalls": 0
+      }
+    },
+    {
+      "name": "google_offer_fallback_to_base_plan",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "google",
+        "id": "33333333-3333-4333-8333-333333333335",
+        "productId": "hosted",
+        "basePlanId": "monthly",
+        "offerId": "free-trial",
+        "appAccountToken": "44444444-4444-4444-8444-444444444444",
+        "capacity": 1
+      },
+      "storeSteps": [
+        { "result": "offer_unavailable", "message": "buyer not eligible for free-trial" },
+        {
+          "result": "purchased",
+          "finishToken": "play-tok-fallback",
+          "evidence": { "provider": "google", "purchaseToken": "play-tok-fallback" }
+        }
+      ],
+      "serverSubmit": { "status": 200 },
+      "expect": {
+        "outcome": "verified",
+        "finishCalled": true,
+        "finishedToken": "play-tok-fallback",
+        "storePurchaseCalls": 2,
+        "submitCalls": 1,
+        "secondAttemptOfferIdPresent": false,
+        "secondAttemptBasePlanId": "monthly"
+      }
+    },
+    {
+      "name": "google_offer_fallback_only_retries_once",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "google",
+        "id": "33333333-3333-4333-8333-333333333336",
+        "productId": "hosted",
+        "basePlanId": "monthly",
+        "offerId": "free-trial",
+        "appAccountToken": "44444444-4444-4444-8444-444444444444",
+        "capacity": 1
+      },
+      "storeSteps": [
+        { "result": "offer_unavailable", "message": "offer not found" },
+        { "result": "offer_unavailable", "message": "base plan unavailable" }
+      ],
+      "expect": {
+        "outcome": "store_error",
+        "finishCalled": false,
+        "storePurchaseCalls": 2,
+        "submitCalls": 0
+      }
+    },
+    {
+      "name": "google_replacement_passthrough",
+      "offeringId": "hosted_monthly",
+      "seats": 3,
+      "context": {
+        "provider": "google",
+        "id": "33333333-3333-4333-8333-333333333337",
+        "productId": "hosted-seats-3",
+        "basePlanId": "monthly",
+        "offerId": "free-trial",
+        "appAccountToken": "44444444-4444-4444-8444-444444444444",
+        "capacity": 3,
+        "replacement": {
+          "oldPurchaseToken": "old-play-token-123",
+          "replacementMode": "CHARGE_PRORATED_PRICE"
+        }
+      },
+      "storeSteps": [
+        { "result": "offer_unavailable", "message": "ineligible on upgrade" },
+        {
+          "result": "purchased",
+          "finishToken": "play-tok-upgrade",
+          "evidence": { "provider": "google", "purchaseToken": "play-tok-upgrade" }
+        }
+      ],
+      "serverSubmit": { "status": 200 },
+      "expect": {
+        "outcome": "verified",
+        "finishCalled": true,
+        "finishedToken": "play-tok-upgrade",
+        "storePurchaseCalls": 2,
+        "submitCalls": 1,
+        "secondAttemptOfferIdPresent": false,
+        "secondAttemptBasePlanId": "monthly",
+        "expectedReplacement": {
+          "oldPurchaseToken": "old-play-token-123",
+          "replacementMode": "CHARGE_PRORATED_PRICE"
+        }
+      }
+    }
+  ],
+  "restore_drain_cases": [
+    {
+      "name": "mixed_drain_finishes_only_verified_and_permanent_refusals",
+      "provider": "apple",
+      "transactions": [
+        {
+          "finishToken": "tx-verified",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.tx1" },
+          "serverSubmit": { "status": 200 }
+        },
+        {
+          "finishToken": "tx-owned-other",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.tx2" },
+          "serverSubmit": { "status": 409, "code": "purchase_owned_by_another_customer" }
+        },
+        {
+          "finishToken": "tx-not-eligible",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.tx3" },
+          "serverSubmit": { "status": 422, "code": "purchase_not_eligible", "nextAction": "finish" }
+        },
+        {
+          "finishToken": "tx-503",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.tx4" },
+          "serverSubmit": { "status": 503, "code": "provider_unavailable", "nextAction": "retry" }
+        },
+        {
+          "finishToken": "tx-other-provider",
+          "evidence": { "provider": "apple", "signedTransaction": "jws.tx5" },
+          "serverSubmit": { "status": 409, "code": "other_provider_active", "nextAction": "manage" }
+        }
+      ],
+      "expect": {
+        "finishedTokens": ["tx-verified", "tx-owned-other", "tx-not-eligible"],
+        "entitlementCalls": 1,
+        "outcomes": ["verified", "refused", "refused", "retryable", "refused"]
+      }
+    }
+  ],
+  "microsoft_buy_cases": [
+    {
+      "name": "microsoft_verified_finishes",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "microsoft",
+        "id": "55555555-5555-4555-8555-555555555551",
+        "productId": "9NBLGGH4R315",
+        "appAccountToken": "55555555-5555-4555-8555-555555555551",
+        "capacity": 1,
+        "collectionsServiceTicket": "ms.collections.ticket",
+        "purchaseServiceTicket": "ms.purchase.ticket"
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "ms-tx-1",
+          "evidence": {
+            "provider": "microsoft",
+            "storeId": "9NBLGGH4R315",
+            "collectionsId": "ms.collections.id.ms-tx-1"
+          }
+        }
+      ],
+      "serverSubmit": {
+        "status": 200
+      },
+      "expect": {
+        "outcome": "verified",
+        "finishCalled": true,
+        "finishedToken": "ms-tx-1",
+        "storePurchaseCalls": 1,
+        "submitCalls": 1,
+        "purchaseContextIdSent": true
+      }
+    },
+    {
+      "name": "microsoft_provider_unavailable_retryable_no_finish",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "microsoft",
+        "id": "55555555-5555-4555-8555-555555555552",
+        "productId": "9NBLGGH4R315",
+        "appAccountToken": "55555555-5555-4555-8555-555555555552",
+        "capacity": 1,
+        "collectionsServiceTicket": "ms.collections.ticket",
+        "purchaseServiceTicket": "ms.purchase.ticket"
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "ms-tx-2",
+          "evidence": {
+            "provider": "microsoft",
+            "storeId": "9NBLGGH4R315",
+            "collectionsId": "ms.collections.id.ms-tx-2"
+          }
+        }
+      ],
+      "serverSubmit": {
+        "status": 503,
+        "code": "provider_unavailable",
+        "nextAction": "retry"
+      },
+      "expect": {
+        "outcome": "retryable",
+        "finishCalled": false,
+        "storePurchaseCalls": 1,
+        "submitCalls": 1,
+        "code": "provider_unavailable"
+      }
+    },
+    {
+      "name": "microsoft_not_eligible_finishes",
+      "offeringId": "hosted_monthly",
+      "seats": 1,
+      "context": {
+        "provider": "microsoft",
+        "id": "55555555-5555-4555-8555-555555555553",
+        "productId": "9NBLGGH4R315",
+        "appAccountToken": "55555555-5555-4555-8555-555555555553",
+        "capacity": 1,
+        "collectionsServiceTicket": "ms.collections.ticket",
+        "purchaseServiceTicket": "ms.purchase.ticket"
+      },
+      "storeSteps": [
+        {
+          "result": "purchased",
+          "finishToken": "ms-tx-3",
+          "evidence": {
+            "provider": "microsoft",
+            "storeId": "9NBLGGH4R315",
+            "collectionsId": "ms.collections.id.ms-tx-3"
+          }
+        }
+      ],
+      "serverSubmit": {
+        "status": 409,
+        "code": "purchase_not_eligible"
+      },
+      "expect": {
+        "outcome": "refused",
+        "finishCalled": true,
+        "finishedToken": "ms-tx-3",
+        "storePurchaseCalls": 1,
+        "submitCalls": 1,
+        "code": "purchase_not_eligible"
+      }
+    }
+  ]
+}

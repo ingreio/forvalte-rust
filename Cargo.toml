@@ -1,0 +1,28 @@
+[package]
+name = "forvalte"
+version = "0.1.0"
+edition = "2024"
+description = "Forvalte billing: offline license verification, purchase flow and webhook verification"
+license = "MIT"
+repository = "https://github.com/ingreio/forvalte-rust"
+readme = "README.md"
+
+[features]
+default = ["license", "flow", "webhook"]
+license = ["dep:ed25519-dalek", "dep:base64"]
+flow = ["dep:sha2", "dep:getrandom"]
+http = ["flow", "dep:reqwest"]
+webhook = ["dep:hmac", "dep:sha2"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ed25519-dalek = { version = "2", default-features = false, features = ["std"], optional = true }
+base64 = { version = "0.22", optional = true }
+sha2 = { version = "0.10", optional = true }
+hmac = { version = "0.12", optional = true }
+getrandom = { version = "0.2", optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"], optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util"] }

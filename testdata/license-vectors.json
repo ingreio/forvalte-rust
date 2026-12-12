@@ -1,0 +1,28 @@
+{
+  "keyId": "test-ed25519-1",
+  "publicKey": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg",
+  "seed": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "verificationTime": 1796572800,
+  "cases": [
+    {
+      "name": "one_time",
+      "license": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcnZhbHRlLWxpY2Vuc2Urand0Iiwia2lkIjoidGVzdC1lZDI1NTE5LTEifQ.eyJpc3MiOiJmb3J2YWx0ZSIsImFwcCI6InZlY3Rvci1hcHAiLCJqdGkiOiI1YWRiMWVmMi0xYjljLTQzZjctOThhZi0zMGVlOTg4MDIyOTMiLCJwbGFuIjoibGlmZXRpbWUiLCJlbnRpdGxlbWVudHMiOlsiZXhwb3J0Il0sImxhYmVsIjoiRXhhbXBsZSBidXllciIsImlhdCI6MTc5NjQ5MDAwMH0.dbbAbQIPBzmIKfxJtozsUYbY41YpkiH1CjqkDygYEj8WO1kX_wqUwNcLYNSMHG8dVynhmbcgOpfvkNUVLbozBQ",
+      "valid": true
+    },
+    {
+      "name": "subscription",
+      "license": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcnZhbHRlLWxpY2Vuc2Urand0Iiwia2lkIjoidGVzdC1lZDI1NTE5LTEifQ.eyJpc3MiOiJmb3J2YWx0ZSIsImFwcCI6InZlY3Rvci1hcHAiLCJqdGkiOiJjNjQ3NWEzNy0xNjgzLTQ1Y2EtYTAxZS0yMTgxNjhmM2VkMTUiLCJwbGFuIjoidGVhbSIsImVudGl0bGVtZW50cyI6WyJleHBvcnQiLCJzeW5jIl0sImNhcGFjaXR5Ijo0LCJpYXQiOjE3OTY0OTAwMDAsImV4cCI6MTc5OTA4MjAwMH0.t2xCxnW0qlBYrjpeKBO-M1xsKhRrzrz0j7l91gT03jvpNn4PNS918QrAg8bHVZp06YGLTh9QfVpK0LhYts36Bg",
+      "valid": true
+    },
+    {
+      "name": "tampered",
+      "license": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcnZhbHRlLWxpY2Vuc2Urand0Iiwia2lkIjoidGVzdC1lZDI1NTE5LTEifQ.eyJpc3MiOiJmb3J2YWx0ZSIsImFwcCI6InZlY3Rvci1hcHAiLCJqdGkiOiJjNjQ3NWEzNy0xNjgzLTQ1Y2EtYTAxZS0yMTgxNjhmM2VkMTUiLCJwbGFuIjoidGVhbSIsImVudGl0bGVtZW50cyI6WyJleHBvcnQiLCJzeW5jIl0sImNhcGFjaXR5Ijo5LCJpYXQiOjE3OTY0OTAwMDAsImV4cCI6MTc5OTA4MjAwMH0.t2xCxnW0qlBYrjpeKBO-M1xsKhRrzrz0j7l91gT03jvpNn4PNS918QrAg8bHVZp06YGLTh9QfVpK0LhYts36Bg",
+      "valid": false
+    },
+    {
+      "name": "expired",
+      "license": "eyJhbGciOiJFZERTQSIsInR5cCI6ImZvcnZhbHRlLWxpY2Vuc2Urand0Iiwia2lkIjoidGVzdC1lZDI1NTE5LTEifQ.eyJpc3MiOiJmb3J2YWx0ZSIsImFwcCI6InZlY3Rvci1hcHAiLCJqdGkiOiJjNjQ3NWEzNy0xNjgzLTQ1Y2EtYTAxZS0yMTgxNjhmM2VkMTUiLCJwbGFuIjoidGVhbSIsImVudGl0bGVtZW50cyI6WyJleHBvcnQiLCJzeW5jIl0sImNhcGFjaXR5Ijo0LCJpYXQiOjE3OTY0MDM2MDAsImV4cCI6MTc5NjQ5MDAwMH0.WgmBeJLFsJ2JQRQU7EteTPJFWwyz0PiZENC3AeCvXDX76J83U7rftla_iToDZog-OdGyzsDZnty9B95dmSogDA",
+      "valid": false
+    }
+  ]
+}

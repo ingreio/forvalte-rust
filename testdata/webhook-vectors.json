@@ -1,0 +1,49 @@
+{
+  "secret": "forvalte-webhook-vector-secret",
+  "now": 1796572800,
+  "toleranceSeconds": 300,
+  "cases": [
+    {
+      "name": "valid",
+      "header": "t=1796572770,v1=31b3e7a51578baacce03e625521f25df0bf6f9ba16303883db947d1eceb14f00",
+      "body": "{\"type\":\"entitlement.changed\",\"id\":\"evt_vector_1\",\"app\":\"vector-app\",\"customerId\":\"vector-subject\",\"createdAt\":\"2026-12-06T15:59:30Z\"}",
+      "valid": true
+    },
+    {
+      "name": "valid_multiple_v1",
+      "header": "t=1796572770,v1=55c48e7e569e2bf09db48d7adf91e31529392ab6f622482ab4af8582e090c88f,v1=31b3e7a51578baacce03e625521f25df0bf6f9ba16303883db947d1eceb14f00",
+      "body": "{\"type\":\"entitlement.changed\",\"id\":\"evt_vector_1\",\"app\":\"vector-app\",\"customerId\":\"vector-subject\",\"createdAt\":\"2026-12-06T15:59:30Z\"}",
+      "valid": true
+    },
+    {
+      "name": "tampered_body",
+      "header": "t=1796572770,v1=31b3e7a51578baacce03e625521f25df0bf6f9ba16303883db947d1eceb14f00",
+      "body": "{\"type\":\"entitlement.changed\",\"id\":\"evt_vector_1\",\"app\":\"vector-app\",\"customerId\":\"other-subject\",\"createdAt\":\"2026-12-06T15:59:30Z\"}",
+      "valid": false
+    },
+    {
+      "name": "wrong_secret",
+      "header": "t=1796572770,v1=e956341f847a79b76020662dc3266953b6e43580d9e32fa8b6bfcd2a3333281d",
+      "body": "{\"type\":\"entitlement.changed\",\"id\":\"evt_vector_1\",\"app\":\"vector-app\",\"customerId\":\"vector-subject\",\"createdAt\":\"2026-12-06T15:59:30Z\"}",
+      "valid": false
+    },
+    {
+      "name": "expired_timestamp",
+      "header": "t=1796572499,v1=ac2107b5d767e602bbe35aefe13d771943ba652a39bbdf405b0aec9a29b44a26",
+      "body": "{\"type\":\"entitlement.changed\",\"id\":\"evt_vector_1\",\"app\":\"vector-app\",\"customerId\":\"vector-subject\",\"createdAt\":\"2026-12-06T15:59:30Z\"}",
+      "valid": false
+    },
+    {
+      "name": "future_timestamp",
+      "header": "t=1796573101,v1=8f87f9187540bb5414b6f8cd2977f62bb2547d39e94e61e53b059b092e15fcfa",
+      "body": "{\"type\":\"entitlement.changed\",\"id\":\"evt_vector_1\",\"app\":\"vector-app\",\"customerId\":\"vector-subject\",\"createdAt\":\"2026-12-06T15:59:30Z\"}",
+      "valid": false
+    },
+    {
+      "name": "malformed_header",
+      "header": "v1=31b3e7a51578baacce03e625521f25df0bf6f9ba16303883db947d1eceb14f00",
+      "body": "{\"type\":\"entitlement.changed\",\"id\":\"evt_vector_1\",\"app\":\"vector-app\",\"customerId\":\"vector-subject\",\"createdAt\":\"2026-12-06T15:59:30Z\"}",
+      "valid": false
+    }
+  ]
+}
