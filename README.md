@@ -16,7 +16,7 @@ Shared test vectors live in `testdata/license-vectors.json` and `testdata/webhoo
 Under `[dependencies]` in `Cargo.toml`:
 
 ```toml
-forvalte = { git = "https://github.com/ingreio/forvalte-rust", tag = "v0.1.0" }
+forvalte = { git = "https://github.com/ingreio/forvalte-rust", tag = "v1.0.0" }
 ```
 
 ## Webhooks (your server)
@@ -40,7 +40,7 @@ license-key and refresh endpoints are public, and verification runs offline.
 
 ```toml
 # src-tauri/Cargo.toml
-forvalte = { git = "https://github.com/ingreio/forvalte-rust", tag = "v0.1.0", features = ["http"] }
+forvalte = { git = "https://github.com/ingreio/forvalte-rust", tag = "v1.0.0", features = ["http"] }
 ```
 
 ```rust

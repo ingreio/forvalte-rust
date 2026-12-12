@@ -256,7 +256,7 @@ async fn mock_http_round_trip_purchase_context_issue_and_refresh_license() {
     assert!(reqs[0].method_and_path.starts_with("POST /v1/customers/org%2Fuser%7C1%3Fa%3Db/purchase-contexts "));
     assert!(reqs[0].headers.to_ascii_lowercase().contains("authorization: bearer fv_test_bearer_key"));
     assert!(reqs[0].headers.to_ascii_lowercase().contains("idempotency-key: idem-ctx-1"));
-    assert!(reqs[0].headers.to_ascii_lowercase().contains("user-agent: forvalte-rust/0.1.0"));
+    assert!(reqs[0].headers.to_ascii_lowercase().contains(concat!("user-agent: forvalte-rust/", env!("CARGO_PKG_VERSION"))));
 
     assert!(reqs[1].method_and_path.starts_with("POST /v1/customers/org%2Fuser%7C1%3Fa%3Db/licenses "));
     assert!(reqs[1].headers.to_ascii_lowercase().contains("idempotency-key: idem-lic-1"));
