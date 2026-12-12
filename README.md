@@ -11,12 +11,12 @@ Offline license verification, the Forvalte API client and webhook verification.
 
 Shared test vectors live in `testdata/license-vectors.json` and `testdata/webhook-vectors.json`.
 
-## Install from GitHub
+## Install from crates.io
 
-Under `[dependencies]` in `Cargo.toml`:
+Add this entry under `[dependencies]` in `Cargo.toml`.
 
 ```toml
-forvalte = { git = "https://github.com/ingreio/forvalte-rust", tag = "v1.0.0" }
+forvalte = "1.0.0"
 ```
 
 ## Webhooks (your server)
@@ -40,7 +40,7 @@ license-key and refresh endpoints are public, and verification runs offline.
 
 ```toml
 # src-tauri/Cargo.toml
-forvalte = { git = "https://github.com/ingreio/forvalte-rust", tag = "v1.0.0", features = ["http"] }
+forvalte = { version = "1.0.0", features = ["http"] }
 ```
 
 ```rust
