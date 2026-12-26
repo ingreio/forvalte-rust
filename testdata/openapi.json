@@ -258,8 +258,8 @@
             "publishableBearer": []
           }
         ],
-        "summary": "Create hosted Checkout (Stripe or PayPal)",
-        "description": "Resolve the configured price and return URLs server-side. Optional provider selects \"stripe\" (default when Stripe is configured) or \"paypal\". Stripe uses payment mode for once offerings and subscription mode for recurring offerings; PayPal creates a subscription or one-time order. One-time plans use quantity 1 and have no trial. Ownership of the plan returns already_owned before a provider write. A checkout URL does not establish entitlement. For Stripe, new attempts first expire earlier open sessions; a completion race is synced before normal provider checks; unknown expiry stays purchase_pending; ambiguous creates are reconciled with their original key within 24 hours, then by paginated lookup of operation metadata within the linked customer; a retired attempt returns checkout_failed; a recovered paid session grants access even if Stripe no longer returns a Checkout URL.",
+        "summary": "Create hosted Checkout (Stripe, PayPal, Polar, Paddle or Square)",
+        "description": "Resolve the configured price and return URLs server-side. Optional provider selects \"stripe\" (default when Stripe is configured), \"paypal\", \"polar\", \"paddle\" or \"square\". Polar and Paddle are merchant-of-record providers (hosted checkout, tax collected and remitted by the provider). Square returns a link to Forvalte's built-in Square Web Payments SDK checkout launcher (/checkout/{app}/square/pay) for subscriptions and one-time purchases. Stripe uses payment mode for once offerings and subscription mode for recurring offerings; PayPal creates a subscription or one-time order. One-time plans use quantity 1 and have no trial. Ownership of the plan returns already_owned before a provider write. A checkout URL does not establish entitlement. For Stripe, new attempts first expire earlier open sessions; a completion race is synced before normal provider checks; unknown expiry stays purchase_pending; ambiguous creates are reconciled with their original key within 24 hours, then by paginated lookup of operation metadata within the linked customer; a retired attempt returns checkout_failed; a recovered paid session grants access even if Stripe no longer returns a Checkout URL.",
         "responses": {
           "200": {
             "description": "Successful operation",
@@ -346,8 +346,8 @@
             "publishableBearer": []
           }
         ],
-        "summary": "Create a Stripe billing portal session",
-        "description": "Uses this owner's persisted Stripe customer. Body is {}. Apple management is handled by the native app through Apple's subscription settings.",
+        "summary": "Get the owner's billing management link",
+        "description": "Returns a management URL for Stripe, PayPal, Polar, Paddle or Square using the owner's billing records. For PayPal, this is the environment's Autopay page. For Square, this is a signed capability link to Forvalte's hosted manage page (/checkout/{app}/square/manage), where the subscription can be viewed and cancelled at period end. The body is {}. Apple management is handled by the native app.",
         "responses": {
           "200": {
             "description": "Successful operation",
@@ -417,6 +417,100 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/PortalRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/customers/{customerId}/overages": {
+      "post": {
+        "operationId": "invoiceOverage",
+        "summary": "Invoice a monthly usage overage through Stripe or PayPal",
+        "description": "Requires a paid subscription period for the offering that overlaps the requested UTC month. The current month is available only in sandbox. Forvalte prefers a verified Stripe account for this offering and deduplicates by customer and month for Stripe or by customer, offering, and month for PayPal. PayPal invoices are sent to the subscriber email or the customer's Forvalte profile email. Retry with the same body.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CustomerId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MonthlyOverageRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stripe invoice item ID or sent PayPal invoice ID for this customer and month.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthlyOverage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, month, or offering, or the app has neither Stripe nor PayPal configured.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A server credential is required.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "customer_not_found or no_subscription_for_month.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "idempotency_conflict when the PayPal amount differs from a prior request for the same customer, offering, and month.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "missing_customer_email when neither the PayPal subscriber nor the Forvalte customer profile has an email address.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Billing state or provider is unavailable. Retry the same request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
               }
             }
           }
@@ -1137,7 +1231,7 @@
           }
         ],
         "summary": "Create a hosted plan page session",
-        "description": "Creates the customer if needed and returns a single-use, 15-minute link to Forvalte's hosted plan page, where the signed-in user chooses a billing period and, for a per-seat plan, a quantity. platform stripe or paypal: the page starts Checkout through the same path as createCheckout (trial once, cross-provider block); Checkout returns to returnUrl with plan=done or plan=cancelled. platform apple or google: the page stores the choice and returns to returnUrl with plan=chosen; read it with getLatestPlanChoice. returnUrl must start with one of the app's configured planReturnUrls at a path boundary, be HTTPS without fragment, credentials, dot segments, braces or its own plan parameter, at most 2048 characters. The token is 32 random bytes and only its SHA-256 is stored, so a replay with the same Idempotency-Key returns the same session (id, expiresAt) behind a new url; the earlier url stops working. The URL is a capability: do not log it. The page serves the plan selected by planId, or the first configured plan when planId is omitted.",
+        "description": "Creates the customer if needed and returns a single-use, 15-minute link to Forvalte's hosted plan page, where the signed-in user chooses a billing period and, for a per-seat plan, a quantity. platform stripe, paypal, polar, paddle or square: the page starts Checkout through the same path as createCheckout (trial once, cross-provider block); Checkout returns to returnUrl with plan=done or plan=cancelled. platform apple or google: the page stores the choice and returns to returnUrl with plan=chosen; read it with getLatestPlanChoice. returnUrl must start with one of the app's configured planReturnUrls at a path boundary, be HTTPS without fragment, credentials, dot segments, braces or its own plan parameter, at most 2048 characters. The token is 32 random bytes and only its SHA-256 is stored, so a replay with the same Idempotency-Key returns the same session (id, expiresAt) behind a new url; the earlier url stops working. The URL is a capability: do not log it. The page serves the plan selected by planId, or the first configured plan when planId is omitted.",
         "parameters": [
           {
             "$ref": "#/components/parameters/CustomerId"
@@ -1682,6 +1776,231 @@
         }
       }
     },
+    "/v1/provider-events/polar/{app}": {
+      "post": {
+        "operationId": "receivePolarAppEvent",
+        "summary": "Receive signed Polar webhook notifications for one app",
+        "security": [],
+        "description": "Verify Polar webhooks using the Standard Webhooks headers (webhook-id, webhook-timestamp, webhook-signature) and app/environment association. Persist notification identity and reconciliation work before acknowledging. Duplicates are accepted; processing refetches canonical provider state. No app service credential or Idempotency-Key is used.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "webhook-id",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "webhook-timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "webhook-signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Raw Polar webhook event JSON; signature verification requires the unchanged request bytes."
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Verified event persisted or already known"
+          },
+          "400": {
+            "description": "invalid_notification: invalid body or notification signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such app in this deployment or Polar is not configured."
+          },
+          "503": {
+            "description": "provider_unavailable, storage_unavailable or webhook_unconfigured; provider should retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/provider-events/paddle/{app}": {
+      "post": {
+        "operationId": "receivePaddleAppEvent",
+        "summary": "Receive signed Paddle webhook notifications for one app",
+        "security": [],
+        "description": "Verify Paddle webhooks using the Paddle-Signature header and app/environment association. Persist notification identity and reconciliation work before acknowledging. Duplicates are accepted; processing refetches canonical provider state. No app service credential or Idempotency-Key is used.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "Paddle-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Raw Paddle webhook event JSON; signature verification requires the unchanged request bytes."
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Verified event persisted or already known"
+          },
+          "400": {
+            "description": "invalid_notification: invalid body or notification signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such app in this deployment or Paddle is not configured."
+          },
+          "503": {
+            "description": "provider_unavailable, storage_unavailable or webhook_unconfigured; provider should retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/provider-events/square/{app}": {
+      "post": {
+        "operationId": "receiveSquareAppEvent",
+        "summary": "Receive signed Square webhook notifications for one app",
+        "security": [],
+        "description": "Verify Square webhooks using the X-Square-Hmacsha256-Signature header: a base64 HMAC-SHA256 over the configured notification URL followed by the unchanged raw request body, plus app/environment association. Persist notification identity and reconciliation work before acknowledging. Duplicates are accepted; processing refetches canonical provider state. No app service credential or Idempotency-Key is used. catalog.sync provisions the Square webhook subscription automatically.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "X-Square-Hmacsha256-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Raw Square webhook event JSON; signature verification requires the unchanged request bytes."
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Verified event persisted or already known"
+          },
+          "400": {
+            "description": "invalid_notification: invalid body or notification signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such app in this deployment or Square is not configured."
+          },
+          "503": {
+            "description": "provider_unavailable, storage_unavailable or webhook_unconfigured; provider should retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/checkout/{app}/paypal/return": {
       "get": {
         "operationId": "paypalCheckoutReturn",
@@ -1757,6 +2076,587 @@
           },
           "422": {
             "description": "Order or subscription was not approved for capture/grant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or storage unavailable; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/checkout/{app}/polar/return": {
+      "get": {
+        "operationId": "polarCheckoutReturn",
+        "summary": "Verify completed Polar checkout and redirect",
+        "security": [],
+        "description": "Public return route for Polar hosted checkouts (sandbox deployments also serve /sandbox/checkout/{app}/polar/return). Verifies the checkout from Polar's own record before redirecting (303) to the configured success URL. The query alone never grants access.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "checkout_id",
+            "in": "query",
+            "required": false,
+            "description": "Polar checkout ID returned by Polar.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Verified; redirects to the configured Polar success URL.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request when checkout_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app or Polar is not configured."
+          },
+          "409": {
+            "description": "Conflict with customer or catalog state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Polar checkout was not completed for grant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or storage unavailable; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/checkout/{app}/paddle/pay": {
+      "get": {
+        "operationId": "paddleCheckoutPay",
+        "summary": "Open Paddle checkout for a Forvalte transaction",
+        "security": [],
+        "description": "Public hosted page that opens Paddle.js checkout for a transaction Forvalte created (sandbox deployments also serve /sandbox/checkout/{app}/paddle/pay). Paddle transaction links point here because Paddle checkout needs a hosted, approved domain. The query alone never grants access.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "_ptxn",
+            "in": "query",
+            "required": false,
+            "description": "Paddle transaction ID created by Forvalte.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Redirects to the Paddle checkout for the transaction.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request when _ptxn is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app or Paddle is not configured."
+          },
+          "409": {
+            "description": "Conflict with customer or catalog state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Paddle checkout was not completed for grant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or storage unavailable; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/checkout/{app}/paddle/return": {
+      "get": {
+        "operationId": "paddleCheckoutReturn",
+        "summary": "Verify completed Paddle transaction and redirect",
+        "security": [],
+        "description": "Public return route for Paddle checkouts (sandbox deployments also serve /sandbox/checkout/{app}/paddle/return). Verifies the transaction from Paddle's own record before redirecting (303) to the configured success URL. The query alone never grants access.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "transaction_id",
+            "in": "query",
+            "required": false,
+            "description": "Paddle transaction ID returned by Paddle.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Verified; redirects to the configured Paddle success URL.",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request when transaction_id is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app or Paddle is not configured."
+          },
+          "409": {
+            "description": "Conflict with customer or catalog state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Paddle checkout was not completed for grant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or storage unavailable; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/checkout/{app}/square/pay": {
+      "get": {
+        "operationId": "squareCheckoutPay",
+        "summary": "Open Square checkout for a Forvalte purchase",
+        "security": [],
+        "description": "Public hosted page, Forvalte's built-in Square Web Payments SDK checkout launcher, for subscriptions and one-time purchases (sandbox deployments also serve /sandbox/checkout/{app}/square/pay). GET renders the card form for the purchase named by the signed token; the query alone never grants access.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "Signed, expiring capability token issued by Forvalte. It is a capability: do not log it.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request or invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app or Square is not configured."
+          },
+          "503": {
+            "description": "Provider or storage unavailable; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "squareCheckoutPaySubmit",
+        "summary": "Open Square checkout for a Forvalte purchase (submit)",
+        "security": [],
+        "description": "Submits the tokenized Square payment source from the page. Forvalte creates the Square customer, card, payment or subscription server-side, then verifies it from Square's own record before granting access.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "Signed, expiring capability token issued by Forvalte. It is a capability: do not log it.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Page action payload."
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Payment verified; returns the redirect target.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request or invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app or Square is not configured."
+          },
+          "409": {
+            "description": "Conflict with customer or catalog state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Square payment was not completed for grant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Provider or storage unavailable; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/checkout/{app}/square/manage": {
+      "get": {
+        "operationId": "squareManage",
+        "summary": "Manage a Square subscription",
+        "security": [],
+        "description": "Public hosted page opened from a signed capability link (manage: square_portal) (sandbox deployments also serve /sandbox/checkout/{app}/square/manage). Shows the Square subscription and offers cancellation at period end.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "Signed, expiring capability token issued by Forvalte. It is a capability: do not log it.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTML page",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request or invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app or Square is not configured."
+          },
+          "503": {
+            "description": "Provider or storage unavailable; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "squareManageSubmit",
+        "summary": "Manage a Square subscription (submit)",
+        "security": [],
+        "description": "Cancels the Square subscription at period end; access continues until the paid period ends.",
+        "parameters": [
+          {
+            "name": "app",
+            "in": "path",
+            "required": true,
+            "description": "The app identifier configured in this deployment.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "Signed, expiring capability token issued by Forvalte. It is a capability: do not log it.",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "csrf": {"type": "string", "minLength": 1, "description": "CSRF value embedded in the hosted manage page form."}
+                },
+                "required": ["csrf"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "HTML page showing the updated subscription (cancellation scheduled).",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request or invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown app or Square is not configured."
+          },
+          "409": {
+            "description": "Conflict with customer or catalog state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Square payment was not completed for grant",
             "content": {
               "application/json": {
                 "schema": {
@@ -2972,7 +3872,10 @@
               "stripe",
               "apple",
               "google",
-              "paypal"
+              "paypal",
+              "polar",
+              "paddle",
+              "square"
             ]
           },
           "status": {
@@ -3038,7 +3941,10 @@
               "stripe_portal",
               "app_store",
               "google_play",
-              "paypal"
+              "paypal",
+              "polar_portal",
+              "paddle_portal",
+              "square_portal"
             ],
             "description": "Where the owner manages or cancels this subscription."
           },
@@ -3262,6 +4168,9 @@
               "apple",
               "google",
               "paypal",
+              "polar",
+              "paddle",
+              "square",
               null
             ],
             "description": "Selected access-granting source: latest access boundary, then smallest provider subscription ID on ties; the same source supplies offeringId and interval. Null without granted access."
@@ -3288,6 +4197,9 @@
               "app_store",
               "google_play",
               "paypal",
+              "polar_portal",
+              "paddle_portal",
+              "square_portal",
               null
             ],
             "description": "Management destination of the selected access-granting source; null without granted access."
@@ -3701,6 +4613,82 @@
         ],
         "description": "Named entitlements and grants include verified one-time purchases and subscriptions. The summary fields, including status, plan, interval, and nextActions, describe the subscription group."
       },
+      "MonthlyOverageRequest": {
+        "type": "object",
+        "required": [
+          "offeringId",
+          "month",
+          "amountCents"
+        ],
+        "properties": {
+          "offeringId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "month": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Overage in USD cents for Stripe or the PayPal account's configured currency minor units."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "not": {
+              "type": "string",
+              "pattern": "[\\r\\n]"
+            },
+            "description": "Trimmed before use. Defaults to the app name followed by ' usage overage for ' and the month."
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "offeringId": "production_monthly",
+            "month": "2026-12",
+            "amountCents": 900,
+            "description": "Sendified usage overage for 2026-12"
+          }
+        ]
+      },
+      "MonthlyOverage": {
+        "type": "object",
+        "required": [
+          "invoiceItemId",
+          "month",
+          "amountCents"
+        ],
+        "properties": {
+          "invoiceItemId": {
+            "type": "string",
+            "description": "Stripe invoice item ID or PayPal invoice ID."
+          },
+          "month": {
+            "type": "string",
+            "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "Overage in USD cents for Stripe or the PayPal account's configured currency minor units."
+          }
+        },
+        "additionalProperties": false,
+        "examples": [
+          {
+            "invoiceItemId": "INV2-EXAMPLE",
+            "month": "2026-11",
+            "amountCents": 900
+          }
+        ]
+      },
       "CheckoutRequest": {
         "type": "object",
         "properties": {
@@ -3724,9 +4712,12 @@
             "type": "string",
             "enum": [
               "stripe",
-              "paypal"
+              "paypal",
+              "polar",
+              "paddle",
+              "square"
             ],
-            "description": "Optional hosted checkout provider: stripe (default when Stripe is configured) or paypal."
+            "description": "Optional hosted checkout provider: stripe (default when Stripe is configured), paypal, polar, paddle or square. polar and paddle are merchant-of-record providers: they collect and remit tax. square uses Forvalte's built-in Square Web Payments SDK checkout."
           }
         },
         "required": [
@@ -3763,7 +4754,10 @@
             "type": "string",
             "enum": [
               "stripe",
-              "paypal"
+              "paypal",
+              "polar",
+              "paddle",
+              "square"
             ]
           },
           "url": {
@@ -3775,7 +4769,13 @@
           "provider",
           "url"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "examples": [
+          {
+            "provider": "paypal",
+            "url": "https://www.sandbox.paypal.com/myaccount/autopay/"
+          }
+        ]
       },
       "PortalRequest": {
         "type": "object",
@@ -4043,6 +5043,9 @@
                 },
                 {
                   "$ref": "#/components/schemas/GoogleMapping"
+                },
+                {
+                  "$ref": "#/components/schemas/SquareMapping"
                 }
               ]
             }
@@ -4591,9 +5594,12 @@
               "stripe",
               "apple",
               "google",
-              "paypal"
+              "paypal",
+              "polar",
+              "paddle",
+              "square"
             ],
-            "description": "stripe for web, Windows and Linux; apple for iPhone and Mac App Store builds; google for Android; paypal for PayPal checkout. apple and google require their provider to be configured."
+            "description": "stripe for web, Windows and Linux; apple for iPhone and Mac App Store builds; google for Android; paypal, polar, paddle or square for that provider's hosted checkout. apple and google require their provider to be configured."
           },
           "returnUrl": {
             "type": "string",
@@ -4794,6 +5800,18 @@
             }
           }
         ]
+      },
+      "SquareMapping": {
+        "type": "object",
+        "properties": {
+          "provider": {"type": "string", "enum": ["square"]},
+          "itemVariationId": {"type": "string", "minLength": 1},
+          "planVariationId": {"type": "string", "minLength": 1},
+          "trialPlanVariationId": {"type": "string", "minLength": 1},
+          "currency": {"type": "string", "minLength": 1}
+        },
+        "required": ["provider", "itemVariationId", "currency"],
+        "additionalProperties": false
       },
       "GoogleMapping": {
         "type": "object",
@@ -5046,6 +6064,9 @@
               "apple",
               "google",
               "paypal",
+              "polar",
+              "paddle",
+              "square",
               null
             ]
           },
@@ -5059,6 +6080,9 @@
               "app_store",
               "google_play",
               "paypal",
+              "polar_portal",
+              "paddle_portal",
+              "square_portal",
               null
             ]
           }
@@ -5094,7 +6118,10 @@
               "apple",
               "google",
               "microsoft",
-              "paypal"
+              "paypal",
+              "polar",
+              "paddle",
+              "square"
             ]
           },
           "planId": {

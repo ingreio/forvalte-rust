@@ -16,7 +16,7 @@ Shared test vectors live in `testdata/license-vectors.json` and `testdata/webhoo
 Add this entry under `[dependencies]` in `Cargo.toml`.
 
 ```toml
-forvalte = "1.1.0"
+forvalte = "1.2.0"
 ```
 
 ## Identify customers
@@ -67,7 +67,7 @@ license-key and refresh endpoints are public, and verification runs offline.
 
 ```toml
 # src-tauri/Cargo.toml
-forvalte = { version = "1.1.0", features = ["http"] }
+forvalte = { version = "1.2.0", features = ["http"] }
 ```
 
 ```rust

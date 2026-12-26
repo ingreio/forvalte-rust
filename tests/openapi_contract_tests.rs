@@ -36,6 +36,9 @@ fn open_enums_and_provider_mapping_tolerate_future_values() {
     assert_eq!(provider, Provider::Unknown("future_store".into()));
     assert_eq!(serde_json::from_str::<Provider>("\"microsoft\"").unwrap(), Provider::Microsoft);
     assert_eq!(serde_json::from_str::<Provider>("\"paypal\"").unwrap(), Provider::Paypal);
+    assert_eq!(serde_json::from_str::<Provider>("\"polar\"").unwrap(), Provider::Polar);
+    assert_eq!(serde_json::from_str::<Provider>("\"paddle\"").unwrap(), Provider::Paddle);
+    assert_eq!(serde_json::from_str::<Provider>("\"square\"").unwrap(), Provider::Square);
 
     let mapping: ProviderMapping = serde_json::from_str(
         r#"{"provider":"microsoft","storeId":"ms_123","quantityMode":"fixed"}"#,

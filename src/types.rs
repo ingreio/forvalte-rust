@@ -22,7 +22,7 @@ macro_rules! dto {
     )*};
 }
 
-open_enum!(Provider { Stripe => "stripe", Apple => "apple", Google => "google", Microsoft => "microsoft", Paypal => "paypal" });
+open_enum!(Provider { Stripe => "stripe", Apple => "apple", Google => "google", Microsoft => "microsoft", Paypal => "paypal", Polar => "polar", Paddle => "paddle", Square => "square" });
 open_enum!(Status { Trialing => "trialing", Active => "active", Ending => "ending", Grace => "grace", Inactive => "inactive" });
 open_enum!(NextAction { Purchase => "purchase", ChangeCapacity => "change_capacity", ChangePlan => "change_plan", Restore => "restore", Manage => "manage", Retry => "retry", Finish => "finish" });
 open_enum!(ErrorCode {
